@@ -109,7 +109,7 @@ namespace ChooGuard.App.Fps.Emergency
         private void Compose()
         {
             // 비상상황은 JEV 만 만든다. JEV 가 없으면 후보를 만들지도 않는다. 연습 근무는 그 한 건 말고 아무것도 짓지 않는다.
-            if (Practicing || jev == null || !jev.Available || session.Player.IsPaused) return;
+            if (Practicing || NaturalGenerationPaused || jev == null || !jev.Available || session.Player.IsPaused) return;
             float now = session.ShiftSeconds;
             if (now >= nextBeat) beatWanted = true;
             if (now >= nextWatch)
@@ -319,8 +319,13 @@ namespace ChooGuard.App.Fps.Emergency
                 descriptions.Add(candidate.Description);
             }
             int askedState = stateHash;
+            int epoch = compositionEpoch;
             judging = true;
-            StartCoroutine(jev.Ask("judge", focus, questions, answers => Judged(answers, batch, descriptions, askedState, now), JevLane.Director));
+            StartCoroutine(jev.Ask("judge", focus, questions, answers =>
+            {
+                if (epoch == compositionEpoch && !NaturalGenerationPaused && this != null)
+                    Judged(answers, batch, descriptions, askedState, now);
+            }, JevLane.Director));
             return true;
         }
 
@@ -328,7 +333,7 @@ namespace ChooGuard.App.Fps.Emergency
         {
             var span = DirectorSpan.Begin();
             judging = false;
-            if (Stage == Phase.Ended) return;
+            if (Stage == Phase.Ended || NaturalGenerationPaused) return;
             if (answers == null) { log.Director.Round(false); NoticeSilence(); return; }
             log.Director.Round(true);
             for (int i = 0; i < batch.Count; i++)
@@ -480,10 +485,11 @@ namespace ChooGuard.App.Fps.Emergency
         private IEnumerator CompleteChosen(Candidate chosen, string detail,
             System.Func<Dictionary<string, object>, JevChoice, System.Action<Dictionary<string, JevAnswer>>, IEnumerator> ask)
         {
+            int epoch = compositionEpoch;
             applying = true;
             try
             {
-                while (Stage != Phase.Ended && jev.Available)
+                while (Stage != Phase.Ended && jev.Available && epoch == compositionEpoch && !NaturalGenerationPaused)
                 {
                     var fresh = Fresh(chosen);
                     if (fresh == null)
@@ -506,7 +512,7 @@ namespace ChooGuard.App.Fps.Emergency
                     var focus = Focus(session.ShiftSeconds, out _);
                     Dictionary<string, JevAnswer> answers = null;
                     yield return ask(focus, question, reply => answers = reply);
-                    if (Stage == Phase.Ended || !jev.Available) yield break;
+                    if (Stage == Phase.Ended || !jev.Available || epoch != compositionEpoch || NaturalGenerationPaused) yield break;
                     if (answers == null || !answers.TryGetValue("magnitude", out var answer))
                     {
                         log.Director.Round(false);
@@ -522,8 +528,8 @@ namespace ChooGuard.App.Fps.Emergency
                         yield break;
                     }
                     // A manual pause must not apply a world transition behind the pause menu.
-                    while (session.Player.IsPaused && Stage != Phase.Ended && jev.Available) yield return null;
-                    if (Stage == Phase.Ended || !jev.Available) yield break;
+                    while (session.Player.IsPaused && Stage != Phase.Ended && jev.Available && epoch == compositionEpoch && !NaturalGenerationPaused) yield return null;
+                    if (Stage == Phase.Ended || !jev.Available || epoch != compositionEpoch || NaturalGenerationPaused) yield break;
                     again = Fresh(chosen);
                     if (again == null || again.Levels == null || !again.Levels.SequenceEqual(question.Levels))
                     {
@@ -536,7 +542,7 @@ namespace ChooGuard.App.Fps.Emergency
                     yield break;
                 }
             }
-            finally { applying = false; }
+            finally { if (epoch == compositionEpoch) applying = false; }
         }
 
         /// <summary>

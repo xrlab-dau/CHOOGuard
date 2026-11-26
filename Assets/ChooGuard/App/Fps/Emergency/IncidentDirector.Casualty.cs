@@ -295,6 +295,8 @@ namespace ChooGuard.App.Fps.Emergency
             if (level == casualty.Level) return;
             bool wasDown = casualty.Level >= condition.DownFrom, down = level >= condition.DownFrom;
             casualty.Change(level, "승객이 " + condition.States[level]);
+            session.Evaluation?.Consider(casualty, AdministratorIncident);
+            if (known.Contains(casualty)) session.Evaluation?.Observe(casualty);
             var body = casualty.Person.Body;
             if (down != wasDown && body.Seat == PersonBody.SeatPhase.None && !body.Scripted)
             {
@@ -361,6 +363,11 @@ namespace ChooGuard.App.Fps.Emergency
             }
             var teaching = directInteraction ? session.CardiacLesson?.CheckPatient(person) : null;
             if (teaching != null) return teaching;
+            if (directInteraction)
+            {
+                var evaluated = session.Evaluation?.CheckPatient(CollapseOf(person));
+                if (evaluated != null) return evaluated;
+            }
             if (treated.Contains(person)) return "구급대원이 처치 중입니다";
             // 부르면 대답하지 못하는 사람은 말 대신 보이는 상태를 알려 준다(반응·호흡).
             var collapse = CollapseOf(person);
@@ -496,6 +503,7 @@ namespace ChooGuard.App.Fps.Emergency
             if (hands != null && (hands.Held != null || hands.Hose != null || hands.Aed != null || hands.Pad != null)) return "손에 든 것을 먼저 내려놓으십시오";
             session.CardiacLesson?.PlayerStartedCompressions();
             casualty.StartCompressions();
+            session.Evaluation?.Compressions(casualty);
             return "가슴압박 시작 · 가슴 가운데를 분당 100~120회, 5~6 cm · R 로 멈춤";
         }
 

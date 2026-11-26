@@ -723,7 +723,9 @@ namespace ChooGuard.App.Fps.Emergency
             bool wasOn = Procedure.Current != AedProcedure.Stage.Off;
             if (wasOn && session?.CardiacLesson != null && session.CardiacLesson.Patient == Patient)
                 session.CardiacLesson.RecordOrderMistake(CardiacTutorialLesson.Mistake.AedLiftedInUse);
+            var evaluatedPatient = Patient;
             Hands.TakeAed(this);
+            if (wasOn) session?.Evaluation?.AedLift(evaluatedPatient);
             feedback = wasOn ? "AED 전원을 끄고 패드를 거둬 들었습니다" : "AED 를 들었습니다";
             return true;
         }

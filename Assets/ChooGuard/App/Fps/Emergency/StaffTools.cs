@@ -569,6 +569,7 @@ namespace ChooGuard.App.Fps.Emergency
                     hud.Toast("안전핀을 뽑았습니다 · 불의 아랫부분을 향해 누른 채 쓸듯이 분사");
                     session.Log.PinPulled(Held);
                     session.FireLesson?.OnPinPulled();
+                    session.Evaluation?.Fire(ResponseAction.Pin);
                     trigger = false;
                 }
                 return;
@@ -587,6 +588,8 @@ namespace ChooGuard.App.Fps.Emergency
             Held.Agent = Mathf.Max(0, Held.Agent - Time.deltaTime / Extinguisher.DischargeSeconds);
             Held.SprayedSeconds += Time.deltaTime;
             session.FireLesson?.OnSpraying();
+            session.Evaluation?.Fire(ResponseAction.Pin);
+            session.Evaluation?.Fire(ResponseAction.SprayStarted);
             // 끝에서부터: 불이 꺼지면 OnFireOut 이 그 위험을 목록에서 빼므로 앞으로 돌면 목록이 바뀌었다는 예외가 난다.
             for (int i = HazardRegistry.Active.Count - 1; i >= 0; i--)
             {
@@ -597,6 +600,7 @@ namespace ChooGuard.App.Fps.Emergency
                 // 한곳만 쏘면 효과가 줄고 불 바닥을 좌우로 쓸어야 제 효과가 난다(간편 조작은 지금처럼 조준만 본다).
                 if (!session.Player.SimpleControls) quality *= SweepFactor(fire);
                 fire.SuppressWith(Held.Type, quality, Time.deltaTime);
+                session.Evaluation?.EffectiveSpray(fire, Time.deltaTime);
                 session.Log.Sprayed(fire, quality, Time.deltaTime);
                 if (fire.Extinguished) { sweep.Remove(fire); session.Incidents.OnFireOut(fire, "역무원 소화기"); }
             }

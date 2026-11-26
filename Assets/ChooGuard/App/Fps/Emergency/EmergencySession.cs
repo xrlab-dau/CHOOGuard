@@ -55,6 +55,7 @@ namespace ChooGuard.App.Fps.Emergency
         public CardiacTutorialLesson CardiacLesson { get; private set; }
         public bool IsFireTutorial { get; private set; }
         public FireTutorialLesson FireLesson { get; private set; }
+        public FreeResponseEvaluation Evaluation { get; private set; }
 
         /// <summary>Radio messages the wheel offers right now in the guided shift (견학). Owners register providers; order is preserved.</summary>
         public readonly List<Func<IEnumerable<RadioOption>>> RadioProviders = new List<Func<IEnumerable<RadioOption>>>();
@@ -281,6 +282,7 @@ namespace ChooGuard.App.Fps.Emergency
             Incidents = gameObject.AddComponent<IncidentDirector>();
             if (IsCardiacTutorial) CardiacLesson = gameObject.AddComponent<CardiacTutorialLesson>();
             if (IsFireTutorial) FireLesson = new FireTutorialLesson(this);
+            if (PracticeShift.Free) Evaluation = new FreeResponseEvaluation(this);
             Crowd = gameObject.AddComponent<CrowdDirector>();
             Crowd.Target = Passengers;
             Incidents.Begin(this, World, Crowd, Jev, Art, Log);
@@ -290,6 +292,7 @@ namespace ChooGuard.App.Fps.Emergency
                 Player.RestorePhysicalPose(spawn, Player.YawDegrees, 0);
             }
             Crowd.Begin(this, World, Art.Crowd, Jev);
+            if (Evaluation != null) FreeResponseConsole.Create(this);
             if (IsCardiacTutorial) CardiacLesson.Initialize(this);
             Sound = gameObject.AddComponent<StationSound>();
             Sound.Setup(this);
@@ -359,6 +362,7 @@ namespace ChooGuard.App.Fps.Emergency
         private void Update()
         {
             if (Player == null) return;
+            Evaluation?.Tick(Time.deltaTime);
             if (World != null && Time.unscaledTime >= nextGuideRefresh)
             {
                 nextGuideRefresh = Time.unscaledTime + 2f;

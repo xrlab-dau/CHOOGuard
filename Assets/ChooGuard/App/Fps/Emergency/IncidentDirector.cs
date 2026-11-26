@@ -347,11 +347,12 @@ namespace ChooGuard.App.Fps.Emergency
         private void Execute(Transition transition, float magnitude, int candidates, string detail)
         {
             // A rating may return after another origin has already taken effect. Recheck the session boundary at commit time.
-            if (transition == null || Stage == Phase.Ended || transition.Origin && (Stage != Phase.Calm || composedOrigins.Count > 0)) return;
+            if (transition == null || Stage == Phase.Ended || NaturalGenerationPaused && !administratorCommitting || transition.Origin && (Stage != Phase.Calm || composedOrigins.Count > 0)) return;
             var previousMain = Main;
             transition.Apply(Mathf.Clamp01(magnitude));
             // A final physical precondition can refuse application. It must not consume the shift's one independent incident.
             if (transition.Origin && (Main == previousMain || Stage != Phase.Incident)) return;
+            session.Evaluation?.Consider(Main, AdministratorIncident);
             log.Composed(transition.Kind, transition.Key, transition.Origin, magnitude, candidates, detail);
             lastDevelopment[transition.Key] = Time.time;
             lastDevelopment[transition.Kind] = Time.time;
@@ -531,6 +532,7 @@ namespace ChooGuard.App.Fps.Emergency
         private void Know(Hazard hazard, string how)
         {
             if (hazard == null || !known.Add(hazard)) return;
+            session.Evaluation?.Observe(hazard);
             if (!PlayerKnowsIncident)
             {
                 PlayerKnowsIncident = true;
@@ -610,6 +612,7 @@ namespace ChooGuard.App.Fps.Emergency
             var hold = hazard.TrainHold;
             if (hold != null && Train != null) Train.Holds.Add(hold);
             if (hazard is FireHazard fire) session.FireLesson?.OnReported(fire);
+            session.Evaluation?.Report(hazard);
             Reported(hazard);
         }
 
@@ -621,6 +624,7 @@ namespace ChooGuard.App.Fps.Emergency
             session.Announce(pa.Line, pa.Text);
             ApplyAnnouncement(pa.Scope, Main.Position, pa.Radius, Main);
             if (Main is FireHazard && (pa.Scope == PaScope.EvacuateArea || pa.Scope == PaScope.EvacuateStation)) session.FireLesson?.OnEvacuationAnnounced();
+            if (Main is FireHazard && (pa.Scope == PaScope.EvacuateArea || pa.Scope == PaScope.EvacuateStation)) session.Evaluation?.Fire(ResponseAction.Evacuate, Main);
         }
 
         /// <summary>
@@ -964,6 +968,7 @@ namespace ChooGuard.App.Fps.Emergency
         {
             if (Stage == Phase.Ended) return;
             Stage = Phase.Ended;
+            session.Evaluation?.Freeze();
             if (!handedOver) log.Add(heading);
             if (session.Hands.Held != null) session.Hands.Drop();
             session.EndShift();

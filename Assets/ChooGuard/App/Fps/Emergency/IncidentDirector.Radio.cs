@@ -360,6 +360,7 @@ namespace ChooGuard.App.Fps.Emergency
             log.Add("역무실에 " + hazard.Label + (again ? " 상황 다시 보고 · " : " 보고 · ") + hazard.Where + (state != null ? " (본 것: " + state + ")" : " (상태 미확인)"));
             // 표준·실전의 보고 묶음도 화재 연습의 '역무실 보고' 단계다(견학 Report() 와 같은 훅).
             if (hazard is FireHazard fire) session.FireLesson?.OnReported(fire);
+            session.Evaluation?.Report(hazard);
             // 표준: 보고한 위험은 나침반에 남는다(실전은 내 표시만).
             if (GameSettings.Guidance == GuidanceLevel.Standard && hazard.Localized) session.Hud.Compass.SetMarker("incident-" + hazard.Id, hazard.Position, MarkerKind.Incident);
             string ack = "역무실 수신. " + hazard.Named + (again ? " 상황 접수했습니다." : " 접수했습니다.");
@@ -484,6 +485,7 @@ namespace ChooGuard.App.Fps.Emergency
                 default: team = Team.Elevator; break;
             }
             string about = target != null ? target.Named : "부상 승객";
+            if (agency == Agency.Medical || agency == Agency.Fire) session.Evaluation?.Help(target);
             Say("역무실, " + about + " 건으로 " + label + " 요청합니다.");
             if (!Call(agency, "역무원 요청", target, team))
             {
@@ -634,6 +636,8 @@ namespace ChooGuard.App.Fps.Emergency
             if ((scope == PaScope.EvacuateArea || scope == PaScope.EvacuateStation) && (subject is FireHazard || lastReported is FireHazard))
                 session.FireLesson?.OnEvacuationAnnounced();
             Office("역무실 수신. 안내방송 내보냈습니다.");
+            if (scope == PaScope.EvacuateArea || scope == PaScope.EvacuateStation)
+                session.Evaluation?.Fire(ResponseAction.Evacuate, subject ?? lastReported);
         }
 
         private static string BroadcastText(PaScope scope, string where)
