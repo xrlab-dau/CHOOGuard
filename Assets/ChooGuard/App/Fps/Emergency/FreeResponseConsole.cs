@@ -11,12 +11,15 @@ namespace ChooGuard.App.Fps.Emergency
     {
         EmergencySession session;
         GameObject overlay;
-        TMP_Text badge, report, status, heading;
+        TMP_Text badge, report, status, heading, incidentNotice;
         Button fire, cardiac, natural, close, withdraw;
         RectTransform content;
         bool resumeOnClose, previousSuppression, final;
         float nextBadge;
+        float noticeRemaining;
+        string lastIncidentNotice;
         public bool Open => overlay != null && overlay.activeSelf;
+        public bool AdministratorNoticeVisible => incidentNotice != null && incidentNotice.enabled;
 
         public static FreeResponseConsole Create(EmergencySession session)
         {
@@ -27,6 +30,12 @@ namespace ChooGuard.App.Fps.Emergency
             var hud = FpsUiFactory.Canvas("자율 평가 상태", owner.transform, 25);
             view.badge = FpsUiFactory.Text(hud.transform, session.KoreanFont, "점수", new Vector2(1, 1), new Vector2(-24, -95), new Vector2(390, 80), 17, TextAlignmentOptions.TopRight);
             view.badge.raycastTarget = false;
+            view.incidentNotice = FpsUiFactory.Text(hud.transform, session.KoreanFont, "개발자 사건 발생 알림", new Vector2(0, 1), new Vector2(24, -145), new Vector2(900, 100), 21, TextAlignmentOptions.TopLeft);
+            view.incidentNotice.raycastTarget = false;
+            view.incidentNotice.color = FpsUiFactory.Accent;
+            view.incidentNotice.outlineColor = Color.black;
+            view.incidentNotice.outlineWidth = .15f;
+            view.incidentNotice.enabled = false;
             view.overlay = FpsUiFactory.InteractiveCanvas("자율 평가·관리자 창", owner.transform, 75);
             var root = (RectTransform)view.overlay.transform;
             var shade = FpsUiFactory.Panel(root, "배경", Vector2.zero, Vector2.zero, new Color(.015f, .025f, .045f, .96f));
@@ -34,8 +43,9 @@ namespace ChooGuard.App.Fps.Emergency
             var panel = FpsUiFactory.Node(root, "평가 내용");
             FpsUiFactory.Place(panel, new Vector2(.5f, .5f), Vector2.zero, new Vector2(1260, 780));
             view.heading = FpsUiFactory.Text(panel, session.KoreanFont, "제목", new Vector2(0, 1), Vector2.zero, new Vector2(1240, 52), 32, TextAlignmentOptions.TopLeft);
-            view.status = FpsUiFactory.Text(panel, session.KoreanFont, "발생 상태", new Vector2(0, 1), new Vector2(0, -62), new Vector2(390, 160), 18, TextAlignmentOptions.TopLeft);
-            view.fire = FpsUiFactory.Button(panel, session.KoreanFont, "맞이방 화재 즉시 발생", new Vector2(0, 1), new Vector2(0, -240), new Vector2(380, 52), () => view.Trigger(PracticeLesson.Fire), 21);
+            view.status = FpsUiFactory.Text(panel, session.KoreanFont, "발생 상태", new Vector2(0, 1), new Vector2(0, -62), new Vector2(390, 164), 16, TextAlignmentOptions.TopLeft);
+            view.status.overflowMode = TextOverflowModes.Ellipsis;
+            view.fire = FpsUiFactory.Button(panel, session.KoreanFont, "소규모 화재 즉시 발생", new Vector2(0, 1), new Vector2(0, -240), new Vector2(380, 52), () => view.Trigger(PracticeLesson.Fire), 21);
             view.cardiac = FpsUiFactory.Button(panel, session.KoreanFont, "심정지·AED 즉시 발생", new Vector2(0, 1), new Vector2(0, -304), new Vector2(380, 52), () => view.Trigger(PracticeLesson.Cardiac), 21);
             view.natural = FpsUiFactory.Button(panel, session.KoreanFont, "자연발생 중지 / 재개", new Vector2(0, 1), new Vector2(0, -368), new Vector2(380, 52), () =>
             {
@@ -76,6 +86,19 @@ namespace ChooGuard.App.Fps.Emergency
         {
             final = true; Show(); Refresh(); close.gameObject.SetActive(false);
         }
+        public void NotifyAdministratorIncident(string message)
+        {
+            lastIncidentNotice = message;
+            incidentNotice.text = message;
+            noticeRemaining = 12;
+            incidentNotice.enabled = false;
+        }
+        void AdvanceAdministratorNotice(float seconds)
+        {
+            bool visible = noticeRemaining > 0 && !session.Player.IsPaused && !Open && !final;
+            incidentNotice.enabled = visible;
+            if (visible && seconds > 0) noticeRemaining = Mathf.Max(0, noticeRemaining - seconds);
+        }
         void Show()
         {
             if (Open) return;
@@ -89,11 +112,11 @@ namespace ChooGuard.App.Fps.Emergency
         {
             if (final) return;
             overlay.SetActive(false); session.Pause.Suppressed = previousSuppression;
-            if (resumeOnClose) session.Player.Resume();
+            if (resumeOnClose) session.Pause.TryContinue();
         }
         void Trigger(PracticeLesson lesson)
         {
-            if (session.Incidents.TryStartAdministratorIncident(lesson, out var message)) { Refresh(message); Close(); }
+            if (session.Incidents.TryStartAdministratorIncident(lesson, out var message)) { Refresh(message); resumeOnClose = true; Close(); }
             else Refresh(message);
         }
         void Refresh(string message = null)
@@ -105,7 +128,7 @@ namespace ChooGuard.App.Fps.Emergency
             natural.interactable = session.Incidents.CanUseAdministrator && !session.Incidents.AdministratorIncident;
             withdraw.interactable = !final && session.Evaluation.Target is FireHazard && session.Evaluation.Assessment?.Finalized == false;
             status.text = (session.Incidents.AdministratorIncident ? "관리자 발생 사건 대응 중" : session.Incidents.Main != null ? "자연발생 사건 대응 중" : "사건 대기 중") +
-                "\n자연발생: " + (session.Incidents.NaturalGenerationPaused ? "중지" : "활성") + "\n\n" + (message ?? "점수는 현재까지 수행한 행동으로 계산합니다.\n상세 항목과 시간 목표는 오른쪽에서 확인하세요.");
+                "\n자연발생: " + (session.Incidents.NaturalGenerationPaused ? "중지" : "활성") + "\n\n" + (message ?? lastIncidentNotice ?? "실제 수행 행동만 점수에 반영합니다.\n오른쪽에서 배점·시간 목표를 확인하세요.");
             report.text = session.Evaluation.Report();
             report.ForceMeshUpdate();
             float height = Mathf.Max(620, report.preferredHeight + 40);
@@ -117,7 +140,9 @@ namespace ChooGuard.App.Fps.Emergency
             var keyboard = Keyboard.current;
             if (!final && keyboard != null && (keyboard.f7Key.wasPressedThisFrame || IncidentDirector.LocalAdministratorEnabled && keyboard.f8Key.wasPressedThisFrame))
             { if (Open) Close(); else Show(); }
+            if (!final && Open && keyboard != null && keyboard.escapeKey.wasPressedThisFrame) Close();
             if (!final && Open && !session.Player.IsPaused) Close();
+            AdvanceAdministratorNotice(Time.unscaledDeltaTime);
             if (Time.unscaledTime < nextBadge) return;
             nextBadge = Time.unscaledTime + .5f;
             var assessment = session.Evaluation.Assessment;

@@ -495,7 +495,7 @@ namespace ChooGuard.App.Fps.Emergency
                 GuideStatus = GuideState.Off; GuideMessage = "고정 학습 목표의 경로 안내를 따르세요";
                 Hud.Compass.RemoveMarker("guide-next"); worldGuide?.Clear(); return;
             }
-            if (!GameSettings.ShowRoute) { ShowGuide(GuideState.Off, "길 안내 꺼짐 · 설정에서 켤 수 있습니다"); return; }
+            if (!GameSettings.ShowRoute && !Incidents.AdministratorIncident) { ShowGuide(GuideState.Off, "길 안내 꺼짐 · 설정에서 켤 수 있습니다"); return; }
             if (!Incidents.PlayerKnowsIncident) { ShowGuide(GuideState.Unaware, "사고를 인지하면 이동 안내가 나타납니다"); return; }
             if (!Incidents.TryGetKnownGuideTarget(out var target)) { ShowGuide(GuideState.NoTarget, "이동해서 확인할 사고 현장이 없습니다 · 역 전체에 걸친 상황이거나 이미 정리되었습니다"); return; }
             GuideTarget = target;
@@ -534,6 +534,16 @@ namespace ChooGuard.App.Fps.Emergency
             Hud.Compass.RemoveMarker("guide-next");
             worldGuide?.Clear();
             Map.SetRoute(null, message);
+        }
+
+        /// <summary>Explicit local drill notification: location is known, but no report, dispatch or patient examination is performed.</summary>
+        public void PresentAdministratorIncident(Hazard target, string message)
+        {
+            if (target == null || Incidents == null || !Incidents.AdministratorIncident) return;
+            SetMarker("incident-" + target.Id, target.Position, MarkerKind.Incident, target.Label);
+            Hud.Compass.SetMarker("incident-" + target.Id, target.Position, MarkerKind.Incident);
+            RefreshGuide();
+            GetComponentInChildren<FreeResponseConsole>(true)?.NotifyAdministratorIncident(message);
         }
 
         private void OpenWheel()

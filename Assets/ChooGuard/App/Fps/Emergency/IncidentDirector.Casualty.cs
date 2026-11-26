@@ -418,7 +418,13 @@ namespace ChooGuard.App.Fps.Emergency
             if (hands == null || hands.Aed != null) return false;
             CollapseHazard need = null;
             foreach (var casualty in casualties)
-                if (casualty.Active && !casualty.Treated && casualty.AedAt < 0 && casualty.Level >= 3 && known.Contains(casualty)) { need = casualty; break; }
+                if (casualty.Active && !casualty.Treated && casualty.AedAt < 0 && casualty.Level >= 3 && known.Contains(casualty))
+                {
+                    // An administrator/bystander notification is not a direct patient assessment.
+                    if (session.Evaluation?.Matches(casualty) == true &&
+                        (!session.Evaluation.Assessment.Has(ResponseAction.Response) || !session.Evaluation.Assessment.Has(ResponseAction.Help) || !session.Evaluation.Assessment.Has(ResponseAction.Breathing))) continue;
+                    need = casualty; break;
+                }
             if (need == null) return false;
             if (aedCabinets == null || aedCabinets.Length == 0 || System.Array.Exists(aedCabinets, c => c == null)) aedCabinets = UnityEngine.Object.FindObjectsByType<AedCabinet>(FindObjectsSortMode.None);
             AedCabinet best = null;

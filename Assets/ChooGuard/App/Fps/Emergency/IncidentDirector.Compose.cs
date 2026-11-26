@@ -293,7 +293,7 @@ namespace ChooGuard.App.Fps.Emergency
         /// </summary>
         private bool SendDue(float now, Dictionary<string, object> focus)
         {
-            if (applying) return false;
+            if (applying || NaturalGenerationPaused || session.Player.IsPaused || Stage == Phase.Ended) return false;
             bool needed = false;
             foreach (var candidate in candidates.Values)
                 if (Due(candidate, now, JudgmentLife)) { needed = true; break; }
@@ -379,6 +379,7 @@ namespace ChooGuard.App.Fps.Emergency
         /// </summary>
         private void Integrate(float now)
         {
+            if (session.Player.IsPaused || NaturalGenerationPaused || Stage == Phase.Ended) { integratedAt = now; return; }
             float dt = Mathf.Clamp(now - integratedAt, 0, MaxStep);
             integratedAt = now;
             rates.Clear();

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using ChooGuard.App.Fps.Shell;
 using UnityEngine;
 
 namespace ChooGuard.App.Fps.Emergency
@@ -12,7 +14,7 @@ namespace ChooGuard.App.Fps.Emergency
         int compositionEpoch;
         bool administratorCommitting;
 
-        public bool CanUseAdministrator => LocalAdministratorEnabled && session != null && PracticeShift.Free && !Practicing && Stage != Phase.Ended;
+        public bool CanUseAdministrator => LocalAdministratorEnabled && session != null && PracticeShift.Free && !SceneFlow.Loading && !Practicing && Stage != Phase.Ended;
         public bool CanStartAdministratorIncident => CanUseAdministrator && Stage == Phase.Calm && Main == null && composedOrigins.Count == 0;
 
         void InvalidateComposition()
@@ -44,17 +46,26 @@ namespace ChooGuard.App.Fps.Emergency
             if (lesson != PracticeLesson.Fire && lesson != PracticeLesson.Cardiac) { feedback = "완성된 화재·심정지 상황만 선택할 수 있습니다"; return false; }
             if (world == null || crowd == null || session.Hands == null) { feedback = "역과 승객을 준비 중입니다"; return false; }
             Passenger subject = null;
-            float distance = float.PositiveInfinity;
+            var eligible = new List<Passenger>();
             foreach (var person in crowd.People)
             {
                 if (!Eligible(person) || person.Current == Passenger.Activity.InTrain || lesson == PracticeLesson.Fire && !person.CarriesPowerBank) continue;
                 if (person.Body.Scripted || lesson == PracticeLesson.Cardiac && person.Body.Seat != PersonBody.SeatPhase.None) continue;
                 var offset = person.transform.position - PlayerPosition;
                 if (Mathf.Abs(offset.y) > 3f) continue;
-                float candidateDistance = offset.sqrMagnitude;
-                if (candidateDistance < distance) { distance = candidateDistance; subject = person; }
+                eligible.Add(person);
             }
-            if (subject == null) { feedback = lesson == PracticeLesson.Fire ? "같은 층에 보조배터리를 가진 적합한 승객이 없습니다 · 이동 후 다시 실행하세요" : "같은 층에 적합한 승객이 없습니다 · 이동 후 다시 실행하세요"; return false; }
+            Vector3 playerPosition = PlayerPosition;
+            eligible.Sort((a, b) => (a.transform.position - playerPosition).sqrMagnitude.CompareTo((b.transform.position - playerPosition).sqrMagnitude));
+            var start = StationWorld.OnNavMesh(playerPosition);
+            foreach (var person in eligible)
+            {
+                var approach = StationWorld.OnNavMesh(person.transform.position);
+                if (world.IsClosed(approach, 1) || float.IsInfinity(world.PathLength(start, approach))) continue;
+                subject = person;
+                break;
+            }
+            if (subject == null) { feedback = lesson == PracticeLesson.Fire ? "같은 층에서 이동 가능한 보조배터리 승객을 찾지 못했습니다 · 이동 후 다시 실행하세요" : "같은 층에서 이동 가능한 승객을 찾지 못했습니다 · 이동 후 다시 실행하세요"; return false; }
             var chosen = Bound(subject, p => Eligible(p) ? lesson == PracticeLesson.Fire ? Overheat(p) : Medical(p, ChestPain) : null);
             var fresh = chosen?.Recheck?.Invoke();
             if (fresh == null) { feedback = "대상 상태가 바뀌었습니다 · 다시 실행하세요"; return false; }
@@ -71,9 +82,10 @@ namespace ChooGuard.App.Fps.Emergency
                 feedback = "실제 현장 조건 때문에 생성하지 못했습니다 · 기존 근무는 보존했습니다";
                 return false;
             }
-            feedback = "관리자 발생 · " + Main.Label + " · " + Main.Where + "\n자연발생은 이 근무가 끝날 때까지 중지됩니다";
+            Know(Main, "개발자 사건 발생 알림");
+            feedback = "개발자 사건 발생 · " + (lesson == PracticeLesson.Fire ? "소규모 화재" : "심정지·AED") + "\n위치: " + Main.Where + "\nM 지도 · 나침반과 이동 경로로 현장을 확인하세요";
             log.Add(feedback);
-            session.Hud.Toast(feedback, 8f);
+            session.PresentAdministratorIncident(Main, feedback);
             return true;
         }
     }

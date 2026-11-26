@@ -54,7 +54,7 @@ namespace ChooGuard.App.Fps.Emergency
         public bool Finalized { get; private set; }
         public IReadOnlyList<Item> Items => items;
         public IReadOnlyCollection<string> SafetyViolations => violations;
-        public string Title => Fire ? "맞이방 화재" : "성인 심정지·AED";
+        public string Title => Fire ? "소규모 화재 대응" : "성인 심정지·AED";
 
         public ResponseAssessment(bool fire, bool administrator)
         {
