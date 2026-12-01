@@ -19,11 +19,15 @@ namespace ChooGuard.Tests.PlayMode.Stories
     {
         private Keyboard keyboard;
         private Scene title;
+        private InputSettings previousSettings;
+        private InputSettings testSettings;
 
         [UnityTearDown]
         public IEnumerator UnloadTitle()
         {
             if (keyboard != null && keyboard.added) InputSystem.RemoveDevice(keyboard);
+            if (previousSettings != null) InputSystem.settings = previousSettings;
+            if (testSettings != null) Object.Destroy(testSettings);
             if (title.IsValid() && title.isLoaded)
             {
                 SceneManager.SetActiveScene(SceneManager.CreateScene("TitleInputScratch"));
@@ -75,6 +79,13 @@ namespace ChooGuard.Tests.PlayMode.Stories
 
             var buttons = view.GetComponentsInChildren<Button>();
             var practice = buttons.Single(button => button.name == "비상상황 연습");
+            // A batch-mode editor has no focused Game view to receive keyboard events.
+            var settings = InputSystem.settings;
+            previousSettings = settings.hideFlags == HideFlags.HideAndDontSave ? Object.Instantiate(settings) : settings;
+            testSettings = Object.Instantiate(previousSettings);
+            testSettings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+            testSettings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            InputSystem.settings = testSettings;
             keyboard = InputSystem.AddDevice<Keyboard>();
             for (int step = 0; step < buttons.Length && events.currentSelectedGameObject != practice.gameObject; step++)
                 yield return PressAndRelease(Key.DownArrow);
