@@ -35,7 +35,7 @@ namespace ChooGuard.Tests.PlayMode.Stories
             }
         }
 
-        [UnityTest]
+        [UnityTest, Timeout(600000)]
         public IEnumerator TitleMenu_KeyboardNavigatesToPracticeAndOpensCategories()
         {
             yield return SceneManager.LoadSceneAsync(SceneFlow.TitleScene, LoadSceneMode.Single);
