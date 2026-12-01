@@ -1048,7 +1048,7 @@ namespace ChooGuard.App.Fps.Emergency
             {
                 if (!Body.Scripted) Body.Stop();
                 Body.ClearPoses();
-                if (down && !Body.Scripted) Body.SetDown(true);
+                if (down && !Body.Scripted) { Body.TurnToLieClear(); Body.SetDown(true); }
                 else { Body.SetCrouch(true); Body.SetCough(true); }
             }
             else if (down && !LieOnFloor()) Body.SetSlump(true);
@@ -1069,6 +1069,7 @@ namespace ChooGuard.App.Fps.Emergency
             if (!Body.ReturnToNavMesh(floor)) return false;
             Body.ClearPoses();
             Body.Stop();
+            Body.TurnToLieClear();
             Body.SetDown(true);
             return true;
         }
