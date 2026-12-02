@@ -40,6 +40,23 @@ class DiagnosticsTests(unittest.TestCase):
             with self.subTest(status=status):
                 self.assertEqual(classify(record(http=status))[2], outcome)
 
+    def test_client_failure_reasons_are_reported_per_purpose_without_echoing_unknown_values(self):
+        private_marker = "PRIVATE_FAILURE_DETAIL"
+        self.write([dict(record(http=0), failure_reason="Timeout"),
+                    dict(record(http=0), failure_reason="Network"),
+                    record(http=0),
+                    dict(record(http=0), failure_reason=private_marker),
+                    dict(record(http=0), failure_reason={"detail": private_marker}),
+                    dict(complete(purpose="crowd-urgent"), failure_reason="None")])
+        report = diagnose([self.path])
+        self.assertTrue(report["evidence_valid"])
+        groups = report["files"][0]["by_purpose"]
+        self.assertEqual(groups["judge"]["outcomes"], {"no_http_response": 5})
+        self.assertEqual(groups["judge"]["client_failure_reasons"],
+                         {"Timeout": 1, "Network": 1, "not_recorded": 1, "other": 2})
+        self.assertEqual(groups["crowd-urgent"]["client_failure_reasons"], {"None": 1})
+        self.assertNotIn(private_marker, json.dumps(report))
+
     def test_complete_partial_empty_unknown_and_unexpected_ids(self):
         self.assertEqual(classify(complete())[2], "complete_answers")
         self.assertEqual(classify(record(answers={"a": {"Score": 1}}))[2], "partial_answers")
