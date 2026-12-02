@@ -166,14 +166,16 @@ namespace ChooGuard.Tests.StationFireTutorial
             {
                 yield return Radio(0,0);yield return WaitFor(()=>lesson.ReportReceived,70,"Q report acknowledged");
                 yield return WaitFor(()=>lesson.Step==StationFireStep.Extinguish,3,"Equipment available without passenger arrival gate");
-                yield return FollowVisibleRoute();yield return PickVisible("extinguisher");
-                Assert.That(lesson.PassengersSafe, Is.False, "Equipment must be available before every passenger arrives.");
+                Assert.That(lesson.VisibleRoute.Count, Is.GreaterThan(1), "Show the equipment route during evacuation.");
+                Assert.That(Vector3.Distance(lesson.VisibleAimPoint, lesson.ExtinguisherBody.position), Is.LessThan(1f),
+                    "The visible target must point to the original extinguisher.");
+                Assert.That(lesson.PassengersSafe, Is.False, "The equipment step must open before every passenger arrives.");
             }
             finally
             {
                 passenger.Agent.speed = walkingSpeed;
             }
-            yield return Shot("r5-02-original-extinguisher-carried");
+            yield return FollowVisibleRoute();yield return PickVisible("extinguisher");yield return Shot("r5-02-original-extinguisher-carried");
             Assert.That(lesson.ExtinguisherBody.position.y,Is.GreaterThan(lesson.OriginalExtinguisherPosition.y+.3f),"F must visibly lift the original body out of its holder, not only set carry state; "+lesson.Controls.CarryObservation);
             Look(lesson.Player.transform.position+lesson.Player.transform.forward*3+Vector3.up*1.6f);yield return Hold(.3f);
             var pinScreen=lesson.View.WorldToViewportPoint(Binding("extinguisher","pin").transform.position);
