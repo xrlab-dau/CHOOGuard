@@ -12,10 +12,14 @@ from validate_capture import strict_json
 
 PURPOSES = {"judge", "magnitude", "crowd-routine", "crowd-urgent", "compose", "warm-up"}
 LANES = {"Director", "CrowdRoutine", "CrowdUrgent"}
+# Labels the Unity client writes to failure_reason (JevConnection.cs).
+CLIENT_FAILURE_REASONS = {"None", "Timeout", "Network", "Server", "RateLimit", "Authentication",
+                          "InvalidResponse", "PartialResponse", "RequestRejected", "Preparation"}
 LIMITATIONS = [
     "Only recorded, completed request lines are observed; this is not a connection-health or training-quality verdict.",
     "Budget/in-flight/key/preparation early returns are not logged by JevClient; their counts cannot be inferred here.",
     "No HTTP status does not distinguish timeout, DNS, TLS or cancellation. HTTP200 without parsed answers has multiple possible causes.",
+    "Client failure reasons count the explicit classifications recorded by the Unity client.",
     "Answer coverage compares logged question IDs with parsed-answer IDs; it does not revalidate answer semantics or recover raw server replies.",
     "Response transitions are per file/purpose, ordered by completion timestamps; they do not prove a particular request retried or gameplay recovered.",
     "Connection path is declared by the caller, not detected. No requests, retries or paid model calls are made.",
@@ -122,6 +126,7 @@ def transitions(events, evidence_valid, known_purpose=True):
 def diagnose_file(path, index):
     counts, lanes, problems = Counter(), Counter(), Counter()
     durations, by_purpose, events = defaultdict(list), defaultdict(Counter), defaultdict(list)
+    client_reasons = defaultdict(Counter)
     issue_lines, valid, lines = [], 0, 0
     value = hashlib.sha256()
 
@@ -159,6 +164,13 @@ def diagnose_file(path, index):
                 counts[outcome] += 1
                 lanes[lane] += 1
                 by_purpose[purpose][outcome] += 1
+                if "failure_reason" in row:
+                    reason = row["failure_reason"]
+                    if not isinstance(reason, str) or reason not in CLIENT_FAILURE_REASONS:
+                        reason = "other"
+                else:
+                    reason = "not_recorded"
+                client_reasons[purpose][reason] += 1
                 durations[purpose].append(seconds)
                 events[purpose].append((at, outcome))
         if digest(Path(path)) != value.hexdigest():
@@ -169,6 +181,7 @@ def diagnose_file(path, index):
         problem("no_records")
     evidence_valid = not problems and valid > 0
     groups = {purpose: {"outcomes": dict(sorted(count.items())),
+                        "client_failure_reasons": dict(sorted(client_reasons[purpose].items())),
                         "seconds": duration_summary(durations[purpose]),
                         "response_transitions": transitions(events[purpose], evidence_valid, purpose != "other")}
               for purpose, count in sorted(by_purpose.items())}
