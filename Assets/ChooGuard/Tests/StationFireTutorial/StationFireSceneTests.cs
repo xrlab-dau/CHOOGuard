@@ -157,9 +157,24 @@ namespace ChooGuard.Tests.StationFireTutorial
             Assert.That(lesson.GetComponentsInChildren<DetailedPartBinding>().Any(b=>b.OwnerId=="radio"||b.OwnerId.StartsWith("barrier")),Is.False,"No worn radio or cordon equipment");
             lesson.SetVerificationInput(true);lesson.ResumeLesson();yield return Hold(1);yield return Shot("r5-01-original-map-incident");
             yield return TalkVisible();Assert.That(lesson.Step,Is.EqualTo(StationFireStep.Report));
-            yield return Radio(0,0);yield return WaitFor(()=>lesson.ReportReceived,70,"Q report acknowledged");
-            yield return WaitFor(()=>lesson.Step==StationFireStep.Extinguish,3,"Equipment available without passenger arrival gate");
-            Assert.That(lesson.PassengersSafe,Is.False,"Player can prepare equipment while passengers move");
+            // Keep one evacuation route in progress while the variable-length radio dialogue plays.
+            var passenger = lesson.Passengers.FirstOrDefault(p => p.Warned && p.HasGoal && !p.Arrived);
+            Assert.That(passenger, Is.Not.Null, "Warning must start a passenger on an evacuation route.");
+            float walkingSpeed = passenger.Agent.speed;
+            passenger.Agent.speed = 0f;
+            try
+            {
+                yield return Radio(0,0);yield return WaitFor(()=>lesson.ReportReceived,70,"Q report acknowledged");
+                yield return WaitFor(()=>lesson.Step==StationFireStep.Extinguish,3,"Equipment available without passenger arrival gate");
+                Assert.That(lesson.VisibleRoute.Count, Is.GreaterThan(1), "Show the equipment route during evacuation.");
+                Assert.That(Vector3.Distance(lesson.VisibleAimPoint, lesson.ExtinguisherBody.position), Is.LessThan(1f),
+                    "The visible target must point to the original extinguisher.");
+                Assert.That(lesson.PassengersSafe, Is.False, "The equipment step must open before every passenger arrives.");
+            }
+            finally
+            {
+                passenger.Agent.speed = walkingSpeed;
+            }
             yield return FollowVisibleRoute();yield return PickVisible("extinguisher");yield return Shot("r5-02-original-extinguisher-carried");
             Assert.That(lesson.ExtinguisherBody.position.y,Is.GreaterThan(lesson.OriginalExtinguisherPosition.y+.3f),"F must visibly lift the original body out of its holder, not only set carry state; "+lesson.Controls.CarryObservation);
             Look(lesson.Player.transform.position+lesson.Player.transform.forward*3+Vector3.up*1.6f);yield return Hold(.3f);
@@ -244,7 +259,16 @@ namespace ChooGuard.Tests.StationFireTutorial
                     .Concat(new[]{"player="+lesson.Player.transform.position,"extinguisher="+lesson.ExtinguisherBody.position,"visibleAim="+lesson.VisibleAimPoint,"carry="+lesson.Controls.CarryObservation,"hint="+lesson.Controls.Hint}));
                 if(lesson.State!=null)File.WriteAllText(Path.Combine(folder,"last-input-world.json"),ChooGuard.Seeded.WorldStateCodec.Serialize(lesson.State));
             }
-            Time.timeScale=1;yield return SceneManager.LoadSceneAsync(SceneFlow.TitleScene);
+            Time.timeScale = 1;
+            while (SceneFlow.Loading) yield return null;
+            // Each case starts at the real title. Release the lesson before the station it uses.
+            SceneManager.SetActiveScene(SceneManager.CreateScene("StationFireSceneScratch"));
+            foreach (var name in new[] { SceneFlow.FireTutorialScene, SceneFlow.StationScene, SceneFlow.TitleScene })
+            {
+                var scene = SceneManager.GetSceneByName(name);
+                if (scene.isLoaded) yield return SceneManager.UnloadSceneAsync(scene);
+            }
+            lesson = null;
         }
     }
 }
