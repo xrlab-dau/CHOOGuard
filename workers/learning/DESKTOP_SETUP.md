@@ -293,16 +293,43 @@ print('답한 줄', dict(n), '· 못 받은 줄', bad)
 
 ### 비용 산정
 
-JSONL 한 줄이 요청 하나다. 입력 $0.042/1M 토큰, 출력 무료. `input_tokens` 가 없는 줄(시간초과 등)은 0 으로
-세므로 실제보다 작을 수 있다.
+실행 하나의 `jev-<UTC>` 폴더를 지정한다. 조건에 맞는 회차를 얻으려고 재시도했다면
+`discarded/`에도 이미 전송한 요청이 있다. 비용을 계산할 때는 두 폴더를 합산하고,
+학습에는 7단계대로 선택된 회차만 넣는다. 아래 금액은 클라이언트의 계산 단가
+(입력 100만 토큰당 $0.042)를 사용한 추정치다.
 
 ```sh
-python -c "
-import json,glob,sys
-rows=[json.loads(l) for f in glob.glob(sys.argv[1]+'/*.jsonl') for l in open(f,encoding='utf-8') if l.strip()]
-tokens=sum(r.get('input_tokens') or 0 for r in rows)
-print('요청 %d건 · 입력 토큰 %d · \$%.4f' % (len(rows), tokens, tokens*0.042/1e6))
-" "<DATA>/smoke/jev-<UTC>"
+python - "<DATA>/smoke/jev-<UTC>" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+run = Path(sys.argv[1])
+selected = sorted(run.glob('jev-shift-*.jsonl'))
+discarded = sorted((run / 'discarded').glob('jev-shift-*-attempt-*.jsonl'))
+if not selected and not discarded:
+    sys.exit('회차별 JSONL 파일이 없습니다. 실행 폴더를 확인하세요.')
+
+tokens = missing = 0
+for name, files in [('선택', selected), ('재시도 중 제외', discarded)]:
+    requests = 0
+    for path in files:
+        with path.open(encoding='utf-8-sig') as stream:
+            for line in stream:
+                if not line.strip():
+                    continue
+                count = json.loads(line).get('input_tokens')
+                requests += 1
+                if count is None:
+                    missing += 1
+                elif type(count) is int and count >= 0:
+                    tokens += count
+                else:
+                    sys.exit('input_tokens에 올바른 토큰 수가 없습니다.')
+    print(f'{name} 요청 {requests}건')
+print(f'입력 토큰이 기록된 요청의 합계 {tokens:,}토큰 · 추정 비용 ${tokens * 0.042 / 1e6:.4f}')
+print(f'입력 토큰을 알 수 없어 비용에서 빠진 요청 {missing}건')
+PY
 ```
 
 1회차 실측값에 회차 수를 곱해 사람에게 보고하고 **승인을 받은 뒤** 본 수집을 시작한다.
