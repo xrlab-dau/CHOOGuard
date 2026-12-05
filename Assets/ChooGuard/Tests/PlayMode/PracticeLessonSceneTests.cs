@@ -110,11 +110,32 @@ namespace ChooGuard.Tests.PlayMode
             EmergencySession session = null;
             yield return StartPractice(id, s => session = s);
             PracticeVideoRecorder.Begin(id, session);
+            var report = new List<string>();
+            var notApplicable = new List<string>();
+            yield return Walk(session, id, report, notApplicable);
+            var lesson = session.OrderLesson;
+            // 녹화 중이면 인계 뒤 화면(결과 화면 등)도 몇 초 남긴다.
+            if (Environment.GetEnvironmentVariable(PracticeVideoRecorder.Variable) is string video && video.Length > 0)
+                yield return new WaitForSecondsRealtime(10f);
+            PracticeVideoRecorder.End();
+
+            var missing = lesson.StepNumbers.Where(no => !lesson.IsDone(no) && !notApplicable.Contains(no)).ToList();
+            Assert.That(missing, Is.Empty, "안 잡힌 단계: " + string.Join(", ", missing) + "\n" + string.Join("\n", report));
+            Assert.That(lesson.Mistakes, Is.Empty, string.Join("\n", report));
+        }
+
+        /// <summary>
+        /// The walkthrough itself (see <see cref="WalkthroughTicksEveryStepWithoutDeductions"/>): notices the incident, does every
+        /// step of the lesson's table in order and hands over. <paramref name="report"/> collects what happened step by step and
+        /// <paramref name="notApplicable"/> the steps the world gave no target for. The promo film reuses it for the result screen.
+        /// </summary>
+        internal static IEnumerator Walk(EmergencySession session, string id, List<string> report, List<string> notApplicable)
+        {
             var lesson = session.OrderLesson;
             var director = session.Incidents;
             yield return WaitFor(() => director.Main != null, 420, id + " 사건이 생기지 않았습니다.");
             var main = director.Main;
-            var report = new List<string> { id + " · 주 사건 " + main.Label + (main.Localized ? " @" + main.Position.ToString("F1") : " (위치 없음)") };
+            report.Add(id + " · 주 사건 " + main.Label + (main.Localized ? " @" + main.Position.ToString("F1") : " (위치 없음)"));
 
             // 알아채기: 볼 수 있는 사건은 가까이 서서 본다. 냄새·흔들림·전화처럼 안 보이는 사건은 알 때까지 기다린다.
             float until = Time.realtimeSinceStartup + 90;
@@ -128,7 +149,6 @@ namespace ChooGuard.Tests.PlayMode
 
             var declared = lesson.DeclaredSteps.ToList();
             // 세상이 만들지 않은 대상(맞은 사람이 없는 낙하물, 아무것도 안 떨어진 지진)의 단계는 '해당 없음'으로 따로 적는다.
-            var notApplicable = new List<string>();
             foreach (var no in declared.Select(step => step.No).Distinct().ToList())
             {
                 var entries = declared.Where(step => step.No == no).OrderBy(step => step.Kind == PracticeSignal.Interact ? 0 : 1).ToList();
@@ -181,14 +201,6 @@ namespace ChooGuard.Tests.PlayMode
             }
             report.Add("감점 " + (lesson.Mistakes.Count == 0 ? "없음" : string.Join(", ", lesson.Mistakes.Select(m => m.Key))) + " · 점수 " + lesson.OrderScore);
             Debug.Log("CG_PRACTICE_WALK " + string.Join(" | ", report));
-            // 녹화 중이면 인계 뒤 화면(결과 화면 등)도 몇 초 남긴다.
-            if (Environment.GetEnvironmentVariable(PracticeVideoRecorder.Variable) is string video && video.Length > 0)
-                yield return new WaitForSecondsRealtime(10f);
-            PracticeVideoRecorder.End();
-
-            var missing = lesson.StepNumbers.Where(no => !lesson.IsDone(no) && !notApplicable.Contains(no)).ToList();
-            Assert.That(missing, Is.Empty, "안 잡힌 단계: " + string.Join(", ", missing) + "\n" + string.Join("\n", report));
-            Assert.That(lesson.Mistakes, Is.Empty, string.Join("\n", report));
         }
 
         private static IEnumerator DoStep(EmergencySession session, PracticeSignal kind, string[] labels, Hazard main, List<string> attempt)
@@ -258,7 +270,7 @@ namespace ChooGuard.Tests.PlayMode
         }
 
         /// <summary>Behaviours whose E (or R) prompt reads <paramref name="label"/> right now, nearest the incident first.</summary>
-        private static List<(MonoBehaviour Target, bool Secondary)> Targets(string label, Hazard main)
+        internal static List<(MonoBehaviour Target, bool Secondary)> Targets(string label, Hazard main)
         {
             var found = new List<(MonoBehaviour, bool)>();
             foreach (var behaviour in UnityEngine.Object.FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None))
@@ -279,7 +291,7 @@ namespace ChooGuard.Tests.PlayMode
         private static T StaticField<T>(string name) => (T)typeof(IncidentDirector).GetField(name, BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
 
         /// <summary>Stands a few metres from <paramref name="point"/> on the navmesh and looks at it (how a player notices it).</summary>
-        private static void Look(FirstPersonResponder player, Vector3 point)
+        internal static void Look(FirstPersonResponder player, Vector3 point)
         {
             for (int step = 0; step < 8; step++)
             {
@@ -295,7 +307,7 @@ namespace ChooGuard.Tests.PlayMode
 
         // ── 무대 ─────────────────────────────────────────────────────────────
 
-        private static IEnumerator StartPractice(string id, Action<EmergencySession> started)
+        internal static IEnumerator StartPractice(string id, Action<EmergencySession> started)
         {
             Assert.That(PracticeShift.Arm(id), Is.True, id + " 연습을 무장하지 못했습니다.");
             yield return SceneManager.LoadSceneAsync(SceneFlow.StationScene, LoadSceneMode.Single);
@@ -308,14 +320,14 @@ namespace ChooGuard.Tests.PlayMode
             started(session);
         }
 
-        private static IEnumerator WaitFor(Func<bool> condition, float seconds, string failure)
+        internal static IEnumerator WaitFor(Func<bool> condition, float seconds, string failure)
         {
             float until = Time.realtimeSinceStartup + seconds;
             while (!condition() && Time.realtimeSinceStartup < until) yield return null;
             Assert.That(condition(), Is.True, failure);
         }
 
-        private static void Radio(EmergencySession session, string method, params object[] arguments)
+        internal static void Radio(EmergencySession session, string method, params object[] arguments)
         {
             var found = typeof(IncidentDirector).GetMethods(Private).Where(m => m.Name == method && m.GetParameters().Length == arguments.Length).ToArray();
             Assert.That(found.Length, Is.EqualTo(1), "IncidentDirector." + method + " 을 찾지 못했습니다.");
@@ -328,7 +340,7 @@ namespace ChooGuard.Tests.PlayMode
         /// floor under the guess: a cordoned or closed spot can be off the passengers' navmesh but the staff member may still
         /// stand there), aim points across its bounds. On failure the last camera hit is logged.
         /// </summary>
-        private static bool Aim(FirstPersonResponder player, Collider[] targets, string prompt, bool secondary = false)
+        internal static bool Aim(FirstPersonResponder player, Collider[] targets, string prompt, bool secondary = false)
         {
             var live = targets.Where(c => c != null && c.enabled).ToArray();
             if (live.Length == 0) { Debug.LogWarning("CG_PRACTICE_SCENE 조준할 콜라이더가 없습니다."); return false; }
