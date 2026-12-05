@@ -43,6 +43,7 @@ namespace ChooGuard.App.Fps.Emergency
         {
             target = null;
             if (!PlayerKnowsIncident || Stage != Phase.Incident) return false;
+            if (session.ResponseGuide?.TryGetTarget(out var responseTarget) == true) { target = responseTarget; return true; }
             // 쓰러진 사람을 확인했고 AED 가 아직 곁에 없으면 길 안내는 먼저 AED 보관함으로 간다(2026-10-31).
             if (TryAedErrand(out var errand)) { target = errand; return true; }
             if (Main != null && GuideTarget(Main)) { target = Main; return true; }
@@ -608,11 +609,19 @@ namespace ChooGuard.App.Fps.Emergency
             log.Add("역무실에 " + hazard.Label + " 보고 · " + hazard.Where);
             Say(hazard.ReportLine);
             Office(hazard.OfficeReply);
-            foreach (var agency in hazard.Dispatch) Call(agency, "역무실 신고");
+            bool requestedHelp = false;
+            foreach (var agency in hazard.Dispatch)
+            {
+                Call(agency, "역무실 신고");
+                if (hazard is FireHazard && agency == Agency.Fire || hazard is CollapseHazard && agency == Agency.Medical) requestedHelp = true;
+            }
             var hold = hazard.TrainHold;
             if (hold != null && Train != null) Train.Holds.Add(hold);
             if (hazard is FireHazard fire) session.FireLesson?.OnReported(fire);
             session.Evaluation?.Report(hazard);
+            // This player action explicitly asks the office for the dispatch in OfficeReply.
+            // Citizen/office auto-calls alone must never award a player action.
+            if (requestedHelp) session.Evaluation?.Help(hazard);
             Reported(hazard);
         }
 
@@ -855,6 +864,8 @@ namespace ChooGuard.App.Fps.Emergency
                 if (responder != null && responder.Lead && responder.Agency == agency) return responder;
             return null;
         }
+
+        public Responder GuidanceLead(Agency agency) => PlayerKnowsIncident ? Lead(agency) : null;
 
         /// <summary>
         /// Moves each dispatched team's map marker to its lead's position now and refreshes the status line, four times a second. Markers were

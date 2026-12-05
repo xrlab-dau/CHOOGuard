@@ -6,6 +6,8 @@ using System.Linq;
 using System.Reflection;
 using ChooGuard.App.Fps.Emergency;
 using ChooGuard.App.Fps.Shell;
+using ChooGuard.App.Fps.Facilities;
+using ChooGuard.App.Fps.Hud;
 using NUnit.Framework;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
@@ -143,6 +145,7 @@ namespace ChooGuard.Tests.PlayMode
             Assert.That(director.SetNaturalGenerationPaused(false, out _), Is.False);
             Assert.That(HazardRegistry.Active.Count(h => h is FireHazard), Is.EqualTo(1));
             Assert.That(session.Evaluation.Assessment.Score, Is.Zero);
+            CheckGuidedFireActions(director, (FireHazard)main);
             Call(director, "Finish", "검사 종료", "admin_collision_test");
             Assert.That(director.TryStartAdministratorIncident(PracticeLesson.Fire, out _), Is.False);
 
@@ -177,6 +180,7 @@ namespace ChooGuard.Tests.PlayMode
             Assert.That(session.Evaluation.Assessment.Has(ResponseAction.Breathing), Is.True);
             Assert.That(session.Evaluation.Assessment.Has(ResponseAction.Compressions), Is.True);
             Assert.That(session.Evaluation.Assessment.OrderPoints, Is.EqualTo(30));
+            CheckGuidedAedErrand(patient);
             Assert.That(session.Evaluation.Assessment.Has(ResponseAction.Handover), Is.False);
             Assert.That(director.TryStartAdministratorIncident(PracticeLesson.Fire, out _), Is.False);
             var beforePause = session.Evaluation.Assessment.ToJson().ToString();
@@ -188,6 +192,108 @@ namespace ChooGuard.Tests.PlayMode
         {
             yield return null;
             done(new Dictionary<string, JevAnswer> { [question.Id] = new JevAnswer { Score = 1 } });
+        }
+
+        void CheckGuidedAedErrand(CollapseHazard patient)
+        {
+            const string key = "chooguard.guidance";
+            bool had = PlayerPrefs.HasKey(key);
+            int previous = PlayerPrefs.GetInt(key);
+            var origin = session.Player.transform.position;
+            float yaw = session.Player.YawDegrees;
+            AedCabinet cabinet = null;
+            try
+            {
+                PlayerPrefs.SetInt(key, (int)GuidanceLevel.Guided);
+                session.RefreshGuide();
+                Assert.That(session.GuideTarget?.Label, Is.EqualTo("AED 보관함"));
+                Assert.That(session.ResponseGuide.Instruction, Does.Contain("AED 확보"));
+                cabinet = UnityEngine.Object.FindObjectsByType<AedCabinet>(FindObjectsSortMode.None)
+                    .First(c => (c.transform.position - session.GuideTarget.Position).sqrMagnitude < .01f);
+                Assert.That(cabinet.Hands, Is.SameAs(session.Hands));
+                Assert.That(session.Evaluation.Assessment.Has(ResponseAction.Delivered), Is.False);
+                session.Player.RestorePhysicalPose(StationWorld.OnNavMesh(cabinet.transform.position), yaw, 0);
+                Assert.That(cabinet.TryInteract(session.Player, out _), Is.True);
+                Assert.That(session.GuideTarget, Is.SameAs(patient), "Taking the AED must immediately guide back to the patient.");
+                Assert.That(session.ResponseGuide.Instruction, Does.Contain("AED를 환자 곁에 놓기"));
+                Assert.That(session.Evaluation.Assessment.Has(ResponseAction.Delivered), Is.False, "Taking an AED is not delivering it.");
+                Assert.That(cabinet.TryInteract(session.Player, out _), Is.True);
+                Assert.That(session.GuideTarget?.Label, Is.EqualTo("AED 보관함"), "Returning the AED must restore its errand immediately.");
+            }
+            finally
+            {
+                if (cabinet != null && session.Hands.Aed == cabinet.Unit) session.Hands.StoreAed(cabinet);
+                session.Player.RestorePhysicalPose(origin, yaw, 0);
+                if (had) PlayerPrefs.SetInt(key, previous); else PlayerPrefs.DeleteKey(key);
+            }
+        }
+
+        void CheckGuidedFireActions(IncidentDirector director, FireHazard fire)
+        {
+            const string key = "chooguard.guidance";
+            bool had = PlayerPrefs.HasKey(key);
+            int previous = PlayerPrefs.GetInt(key);
+            var origin = session.Player.transform.position;
+            float yaw = session.Player.YawDegrees;
+            try
+            {
+                PlayerPrefs.SetInt(key, (int)GuidanceLevel.Guided); // never persist the fixture's preference
+                session.RefreshGuide();
+                Assert.That(session.ResponseGuide.Instruction, Does.Contain("상황 보고"));
+                Assert.That(session.Evaluation.Assessment.Has(ResponseAction.Report), Is.False);
+                Call(director, "Call", Agency.Fire, "시민 신고", fire, null);
+                Assert.That(session.Evaluation.Assessment.Has(ResponseAction.Dispatch), Is.False, "A citizen's dispatch must not award the player's request.");
+                Call(director, "Report", fire);
+                Assert.That(session.Evaluation.Assessment.Has(ResponseAction.Dispatch), Is.True, "The guided radio report actually requests dispatch and must not leave the guide stuck asking for it again.");
+                Assert.That(session.ResponseGuide.Instruction, Does.Contain("승객 대피 안내"));
+                Call(director, "Announce");
+                session.RefreshGuide();
+                if (session.GuideTarget?.Label == "발신기")
+                {
+                    var buttons = UnityEngine.Object.FindObjectsByType<CallPointButton>(FindObjectsSortMode.None);
+                    var button = buttons.First(b => (b.transform.position - session.GuideTarget.Position).sqrMagnitude < .01f);
+                    Assert.That(button.TryInteract(session.Player, out _), Is.True);
+                    session.Evaluation.Tick(.01f);
+                    session.RefreshGuide();
+                }
+                Assert.That(session.ResponseGuide.HoldPosition, Is.False, "The real station must have a usable, reachable extinguisher; do not merely say that one exists.");
+                Assert.That(session.GuideTarget?.Label, Is.EqualTo("소화기"));
+                var tool = UnityEngine.Object.FindObjectsByType<Extinguisher>(FindObjectsSortMode.None)
+                    .First(e => (e.transform.position - session.GuideTarget.Position).sqrMagnitude < .01f);
+                Assert.That(tool.Defective, Is.False);
+                Assert.That(session.ResponseGuide.Instruction, Does.Contain("소화기 확보"));
+                var goal = session.GuideTarget.Position;
+                session.RefreshGuide(); session.RefreshGuide();
+                Assert.That(session.GuideTarget.Position, Is.EqualTo(goal), "Repeated refresh must not keep choosing another appliance.");
+                session.Player.RestorePhysicalPose(StationWorld.OnNavMesh(goal), yaw, 0);
+                session.RefreshGuide();
+                Assert.That(session.GuideStatus, Is.EqualTo(EmergencySession.GuideState.Arrived));
+                Assert.That(((IDictionary)Field(session.Hud.Compass, "markers")).Contains("guide-next"), Is.True, "Arrival must not erase the destination.");
+                var view = session.GetComponentInChildren<RouteGuidanceView>(true);
+                Call(view, "LateUpdate");
+                Assert.That(view.DestinationVisible, Is.True);
+                Assert.That(session.GuideTarget?.Label, Is.EqualTo("소화기"), "Arrival alone must not advance the objective.");
+                Assert.That(tool.TryInteract(session.Player, out _), Is.True);
+                session.RefreshGuide();
+                Assert.That(session.GuideTarget, Is.SameAs(fire));
+                Assert.That(session.ResponseGuide.Instruction, Does.Contain("안전핀"));
+                Assert.That(session.Evaluation.Assessment.Has(ResponseAction.Pin), Is.False);
+                var knownPlanner = new GuideRoute(session.World);
+                director.GiveKnownObstructions(knownPlanner);
+                Assert.That(knownPlanner.BlocksKnownDestination(fire.Position), Is.True, "A nearby extinguisher inside known fire danger must still be excluded.");
+
+                var route = new List<Vector3>();
+                var planner = new GuideRoute(session.World);
+                var boundary = fire.Scene + Vector3.right * (fire.ApproachRadius + 2.5f);
+                Assert.That(planner.Plan(boundary, fire, route, 3f), Is.EqualTo(GuideRoute.Outcome.Arrived));
+                Assert.That(planner.Plan(boundary, fire, route), Is.Not.EqualTo(GuideRoute.Outcome.Arrived));
+            }
+            finally
+            {
+                session.Hands.Drop();
+                session.Player.RestorePhysicalPose(origin, yaw, 0);
+                if (had) PlayerPrefs.SetInt(key, previous); else PlayerPrefs.DeleteKey(key);
+            }
         }
     }
 }

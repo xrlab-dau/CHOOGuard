@@ -342,6 +342,7 @@ namespace ChooGuard.App.Fps.Emergency
             unit.transform.localPosition = new Vector3(.3f, -.46f, .5f);
             unit.transform.localRotation = Quaternion.Euler(8, 162, 0);
             session.Log.Add("AED 를 들었다 · " + session.World.Describe(session.Player.transform.position));
+            session.RefreshGuide();
         }
 
         /// <summary>Puts the AED back in its own cabinet.</summary>
@@ -352,6 +353,7 @@ namespace ChooGuard.App.Fps.Emergency
             Aed = null;
             cabinet.Store();
             session.Log.Add("AED 를 보관함에 넣었다");
+            session.RefreshGuide();
         }
 
         /// <summary>Sets the AED down on the floor beside <paramref name="person"/> (on the staff member's side).</summary>
@@ -401,6 +403,7 @@ namespace ChooGuard.App.Fps.Emergency
             var line = session.Incidents.AedSetDown(floor);
             // 쓰러진 사람 곁이면 기기가 그 사람을 환자로 알고 음성 절차를 시작할 수 있다(뚜껑은 역무원이 연다).
             unit.Landed(session, session.Incidents.CasualtyNear(floor));
+            session.RefreshGuide();
             return line;
         }
 
@@ -495,6 +498,7 @@ namespace ChooGuard.App.Fps.Emergency
             tool.transform.localPosition = new Vector3(.24f, -.13f, .55f) + grip * pivotFromTop;
             session.Log.Picked(tool);
             session.FireLesson?.OnExtinguisherPicked();
+            session.RefreshGuide();
         }
 
         public void Drop()
@@ -521,6 +525,7 @@ namespace ChooGuard.App.Fps.Emergency
             tool.transform.SetPositionAndRotation(floor, Quaternion.Euler(0, view.eulerAngles.y, 0));
             foreach (var collider in tool.GetComponentsInChildren<Collider>()) collider.enabled = true;
             foreach (var renderer in heldRenderers) renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            session.RefreshGuide();
         }
 
         private GameHud.Slot? Slot()

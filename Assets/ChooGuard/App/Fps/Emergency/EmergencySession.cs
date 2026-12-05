@@ -56,6 +56,7 @@ namespace ChooGuard.App.Fps.Emergency
         public bool IsFireTutorial { get; private set; }
         public FireTutorialLesson FireLesson { get; private set; }
         public FreeResponseEvaluation Evaluation { get; private set; }
+        public FreeResponseGuidance ResponseGuide { get; private set; }
 
         /// <summary>Radio messages the wheel offers right now in the guided shift (견학). Owners register providers; order is preserved.</summary>
         public readonly List<Func<IEnumerable<RadioOption>>> RadioProviders = new List<Func<IEnumerable<RadioOption>>>();
@@ -100,6 +101,8 @@ namespace ChooGuard.App.Fps.Emergency
         private readonly List<Vector3> guideRoute = new List<Vector3>();
         private WorldRouteGuide worldGuide;
         private GuideRoute guide;
+        private string arrivedGuideId;
+        private Vector3 arrivedGuideScene;
         private readonly List<RadioGroup> wheelGroups = new List<RadioGroup>();
         private readonly List<string> wheelLabels = new List<string>();
         private int wheelGroup = -1;
@@ -282,7 +285,11 @@ namespace ChooGuard.App.Fps.Emergency
             Incidents = gameObject.AddComponent<IncidentDirector>();
             if (IsCardiacTutorial) CardiacLesson = gameObject.AddComponent<CardiacTutorialLesson>();
             if (IsFireTutorial) FireLesson = new FireTutorialLesson(this);
-            if (PracticeShift.Free) Evaluation = new FreeResponseEvaluation(this);
+            if (PracticeShift.Free)
+            {
+                Evaluation = new FreeResponseEvaluation(this);
+                ResponseGuide = new FreeResponseGuidance(this);
+            }
             Crowd = gameObject.AddComponent<CrowdDirector>();
             Crowd.Target = Passengers;
             Incidents.Begin(this, World, Crowd, Jev, Art, Log);
@@ -292,7 +299,7 @@ namespace ChooGuard.App.Fps.Emergency
                 Player.RestorePhysicalPose(spawn, Player.YawDegrees, 0);
             }
             Crowd.Begin(this, World, Art.Crowd, Jev);
-            if (Evaluation != null) FreeResponseConsole.Create(this);
+            if (Evaluation != null) { FreeResponseConsole.Create(this); RouteGuidanceView.Create(this); }
             if (IsCardiacTutorial) CardiacLesson.Initialize(this);
             Sound = gameObject.AddComponent<StationSound>();
             Sound.Setup(this);
@@ -488,6 +495,7 @@ namespace ChooGuard.App.Fps.Emergency
         public void RefreshGuide()
         {
             if (Map == null || Hud == null || World == null || Incidents == null || Player == null) return;
+            bool wasArrived = GuideStatus == GuideState.Arrived;
             GuideTarget = null;
             guideRoute.Clear();
             if (IsCardiacTutorial)
@@ -495,14 +503,23 @@ namespace ChooGuard.App.Fps.Emergency
                 GuideStatus = GuideState.Off; GuideMessage = "고정 학습 목표의 경로 안내를 따르세요";
                 Hud.Compass.RemoveMarker("guide-next"); worldGuide?.Clear(); return;
             }
+            // Compute the guided action even when floor/map route marks have been switched off.
+            bool hasTarget = Incidents.TryGetKnownGuideTarget(out var target);
             if (!GameSettings.ShowRoute && !Incidents.AdministratorIncident) { ShowGuide(GuideState.Off, "길 안내 꺼짐 · 설정에서 켤 수 있습니다"); return; }
             if (!Incidents.PlayerKnowsIncident) { ShowGuide(GuideState.Unaware, "사고를 인지하면 이동 안내가 나타납니다"); return; }
-            if (!Incidents.TryGetKnownGuideTarget(out var target)) { ShowGuide(GuideState.NoTarget, "이동해서 확인할 사고 현장이 없습니다 · 역 전체에 걸친 상황이거나 이미 정리되었습니다"); return; }
+            if (!hasTarget) { ShowGuide(GuideState.NoTarget, "이동해서 확인할 사고 현장이 없습니다 · 역 전체에 걸친 상황이거나 이미 정리되었습니다"); return; }
+            if (GameSettings.Guided && ResponseGuide?.HoldPosition == true) { ShowGuide(GuideState.NoTarget, "안전한 장비 접근 경로 없음 · 대피 우선"); return; }
             GuideTarget = target;
+            Map.SetMarker("guide-destination", target.Scene, MarkerKind.Guidance, target.Label);
             guide ??= new GuideRoute(World);
             Incidents.GiveKnownObstructions(guide);
-            var outcome = guide.Plan(Player.transform.position, target, guideRoute);
-            if (outcome == GuideRoute.Outcome.Arrived) { ShowGuide(GuideState.Arrived, target.Where + " " + target.Label + " 접근 지점에 도착했습니다"); return; }
+            bool sameArrival = wasArrived && arrivedGuideId == target.Id && (arrivedGuideScene - target.Scene).sqrMagnitude < 1f;
+            var outcome = guide.Plan(Player.transform.position, target, guideRoute, sameArrival ? 3f : 2f);
+            if (outcome == GuideRoute.Outcome.Arrived)
+            {
+                arrivedGuideId = target.Id; arrivedGuideScene = target.Scene;
+                ShowGuide(GuideState.Arrived, target.Where + " " + target.Label + " 접근 지점 · 대상을 바라보고 현재 행동을 수행하세요"); return;
+            }
             if (outcome == GuideRoute.Outcome.NoRoute) { ShowGuide(GuideState.Blocked, "알고 있는 정보로는 통행 가능한 현장 접근 경로를 확인하지 못했습니다"); return; }
             Vector3 next = guideRoute[guideRoute.Count - 1];
             for (int i = 1; i < guideRoute.Count; i++)
@@ -526,12 +543,21 @@ namespace ChooGuard.App.Fps.Emergency
             worldGuide?.SetRoute(guideRoute);
         }
 
-        /// <summary>No route to show: the map says why, the compass mark and the floor marks go.</summary>
+        /// <summary>Explain a missing route; retain the destination at arrival or when a route is blocked.</summary>
         private void ShowGuide(GuideState state, string message)
         {
             GuideStatus = state;
             GuideMessage = message;
-            Hud.Compass.RemoveMarker("guide-next");
+            // Keep the actual destination visible at arrival or during a failed route calculation.
+            // A route's absence must not look like completion of the required interaction.
+            if (GuideTarget != null && (state == GuideState.Arrived || state == GuideState.Blocked))
+                Hud.Compass.SetMarker("guide-next", GuideTarget.Scene, MarkerKind.Guidance);
+            else
+            {
+                Hud.Compass.RemoveMarker("guide-next");
+                Map.RemoveMarker("guide-destination");
+                arrivedGuideId = null;
+            }
             worldGuide?.Clear();
             Map.SetRoute(null, message);
         }

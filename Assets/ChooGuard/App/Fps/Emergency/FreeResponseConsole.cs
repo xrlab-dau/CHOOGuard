@@ -1,3 +1,11 @@
+// [AI-ATTRIBUTION-20261202] GPT-6.1-sol 활용 출처
+// [AI] GPT-6.1-sol; 사용일 2026-11-26; 프롬프트 기록부 #25.
+// 활용 범위: 관리자 사건 알림과 발생 정보 표시의 생성·수정 초안 및 결함 보완.
+// [AI] GPT-6.1-sol; 사용일 2026-11-26; 프롬프트 기록부 #26.
+// 활용 범위: 중복·지연 응답·일시정지·전환 상태 처리의 생성·수정 초안 및 결함 보완.
+// 사용자 검토: 실제 조작에서 막히는 조건을 제보하고 수정 요구사항과 적용 범위를 판단했습니다.
+// 세부 근거: 프롬프트 기록부의 해당 번호와 결과보고서 「AI 활용 코드 출처」 부록.
+// [/AI-ATTRIBUTION-20261202]
 using ChooGuard.App.Fps.Shell;
 using TMPro;
 using UnityEngine;
@@ -30,7 +38,7 @@ namespace ChooGuard.App.Fps.Emergency
             var hud = FpsUiFactory.Canvas("자율 평가 상태", owner.transform, 25);
             view.badge = FpsUiFactory.Text(hud.transform, session.KoreanFont, "점수", new Vector2(1, 1), new Vector2(-24, -95), new Vector2(390, 80), 17, TextAlignmentOptions.TopRight);
             view.badge.raycastTarget = false;
-            view.incidentNotice = FpsUiFactory.Text(hud.transform, session.KoreanFont, "개발자 사건 발생 알림", new Vector2(0, 1), new Vector2(24, -145), new Vector2(900, 100), 21, TextAlignmentOptions.TopLeft);
+            view.incidentNotice = FpsUiFactory.Text(hud.transform, session.KoreanFont, "개발자 사건 발생 알림", new Vector2(.5f, 0), new Vector2(0, 120), new Vector2(900, 100), 21, TextAlignmentOptions.Bottom);
             view.incidentNotice.raycastTarget = false;
             view.incidentNotice.color = FpsUiFactory.Accent;
             view.incidentNotice.outlineColor = Color.black;

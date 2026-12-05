@@ -1,3 +1,9 @@
+// [AI-ATTRIBUTION-20261202] GPT-6.1-sol 활용 출처
+// [AI] GPT-6.1-sol; 사용일 2026-11-25; 프롬프트 기록부 #23.
+// 활용 범위: 자율모드 채점·행동 연동·관리자 생성 제어의 생성·수정 초안 및 결함 보완.
+// 사용자 검토: 실제 조작에서 막히는 조건을 제보하고 수정 요구사항과 적용 범위를 판단했습니다.
+// 세부 근거: 프롬프트 기록부의 해당 번호와 결과보고서 「AI 활용 코드 출처」 부록.
+// [/AI-ATTRIBUTION-20261202]
 using UnityEngine;
 
 namespace ChooGuard.App.Fps.Emergency
@@ -29,7 +35,11 @@ namespace ChooGuard.App.Fps.Emergency
         public void Record(ResponseAction action)
         {
             if (Assessment == null) return;
-            if (Assessment.Mark(action, seconds)) session.Log.Add("자율 평가 · " + action);
+            if (Assessment.Mark(action, seconds))
+            {
+                session.Log.Add("자율 평가 · " + action);
+                session.RefreshGuide();
+            }
         }
         public void Fire(ResponseAction action, Hazard target = null)
         {
@@ -46,7 +56,6 @@ namespace ChooGuard.App.Fps.Emergency
         {
             if (!Matches(target)) return;
             if (Target is FireHazard) Fire(ResponseAction.Report, target);
-            if (session.Incidents.Requested(Target is FireHazard ? Agency.Fire : Agency.Medical)) Help(target);
         }
         public string CheckPatient(CollapseHazard casualty)
         {
