@@ -73,6 +73,8 @@
 
 ## 검증
 
+같은 시나리오를 다시 녹화해도 각 회차의 JPG와 `events.txt`는 별도로 보관한다. 저장 위치는 `<CG_PRACTICE_VIDEO>/<시나리오 ID>/<UTC 시각>-<회차 ID>/`이며, Unity 로그의 `CG_PRACTICE_VIDEO` 줄에서 이번 회차의 전체 경로를 복사할 수 있다.
+
 - `Assets/ChooGuard/Tests/PlayMode/PracticeOrderLessonTests.cs`
   - 연습 목록의 모든 상황(심정지·맞이방 작은 불 제외)에 연습이 붙어 있고 만들어지는지.
   - 연습이 듣는 무전 문구가 게임의 `TeamRequests`·`MeasureRequests`·`ScopeName`과 같은지.

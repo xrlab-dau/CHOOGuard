@@ -1,6 +1,7 @@
 #if UNITY_INCLUDE_TESTS
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -13,7 +14,7 @@ namespace ChooGuard.Tests.PlayMode
     /// Films a real-scene practice walkthrough when CG_PRACTICE_VIDEO names a folder: the player's camera with the HUD drawn into it,
     /// one JPG every <see cref="Interval"/> seconds of real time, plus events.txt that puts every CG_PRACTICE line, warning, error and
     /// exception next to the frame it happened on. ffmpeg turns the frames into a video afterwards. Off by default; needs a graphics
-    /// device (run without -nographics).
+    /// device (run without -nographics). Each take gets its own directory under the scenario name.
     /// </summary>
     /// <remarks>
     /// batchmode에는 화면이 없어서 카메라를 RenderTexture에 고정하고 직접 Render한다. 화면 오버레이 캔버스는 카메라 렌더에 안 들어가므로
@@ -59,11 +60,17 @@ namespace ChooGuard.Tests.PlayMode
             current = null;
         }
 
+        internal static string CreateTakeDirectory(string scenarioDirectory)
+        {
+            string timestamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+            string take = timestamp + "-" + Guid.NewGuid().ToString("N");
+            return Directory.CreateDirectory(Path.Combine(scenarioDirectory, take)).FullName;
+        }
+
         private void Open(string path, Camera camera)
         {
-            folder = path;
-            if (Directory.Exists(folder)) Directory.Delete(folder, true);
-            Directory.CreateDirectory(folder);
+            folder = CreateTakeDirectory(path);
+            Debug.Log("CG_PRACTICE_VIDEO " + folder);
             view = camera;
             target = new RenderTexture(Width, Height, 24, RenderTextureFormat.ARGB32);
             target.Create();
