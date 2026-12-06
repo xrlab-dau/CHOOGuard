@@ -514,7 +514,9 @@ namespace ChooGuard.App.Fps.Emergency
             guide ??= new GuideRoute(World);
             Incidents.GiveKnownObstructions(guide);
             bool sameArrival = wasArrived && arrivedGuideId == target.Id && (arrivedGuideScene - target.Scene).sqrMagnitude < 1f;
-            var outcome = guide.Plan(Player.transform.position, target, guideRoute, sameArrival ? 3f : 2f);
+            bool equipment = ResponseGuide?.TargetsEquipment(target) == true;
+            var outcome = guide.Plan(Player.transform.position, target, guideRoute,
+                equipment ? sameArrival ? .9f : .6f : sameArrival ? 3f : 2f, !equipment || ResponseGuide.EquipmentInReach);
             if (outcome == GuideRoute.Outcome.Arrived)
             {
                 arrivedGuideId = target.Id; arrivedGuideScene = target.Scene;

@@ -29,6 +29,7 @@ namespace ChooGuard.App.Fps.TrainDeparture
             public VisualSurface[] Surfaces;
             public Bounds IndexBounds;
             public int IndexKind;
+            public bool OnlyTransparent;
         }
         struct Candidate { public int Id; public float Near; }
         sealed class CandidateOrder : IComparer<Candidate>
@@ -64,9 +65,10 @@ namespace ChooGuard.App.Fps.TrainDeparture
         public long GeometryBytes { get; private set; }
         public double InitializationMs { get; private set; }
         public double LastQueryMs { get; private set; }
+        public bool LastQueryUncertain { get; private set; }
         public IReadOnlyList<string> Diagnostics => diagnostics;
         internal Record SelectedRecord { get; private set; }
-        public void Build(Renderer[] renderers, Transform root, HashSet<Transform> moving, VisualAlphaCache[] alpha, VisualGeometryCatalog catalog = null, VisualSourceBinding[] sourceBindings = null)
+        public void Build(Renderer[] renderers, Transform root, HashSet<Transform> moving, VisualAlphaCache[] alpha, VisualGeometryCatalog catalog = null, VisualSourceBinding[] sourceBindings = null, IDictionary<Mesh, VisualMeshData> sharedGeometry = null)
         {
             long start = Stopwatch.GetTimestamp();
             records.Clear(); meshes.Clear(); surfaces.Clear(); diagnostics.Clear(); dynamicIds.Clear();
@@ -103,7 +105,8 @@ namespace ChooGuard.App.Fps.TrainDeparture
                 bool helper = false;
                 foreach (var material in materials) if (material != null && material.shader != null && material.shader.name.Contains("OpaqueTexelDepth")) helper = true;
                 if (helper) continue;
-                var r = new Record { Renderer = renderer };
+                var r = new Record { Renderer = renderer, OnlyTransparent = materials.Length > 0 };
+                foreach (var material in materials) r.OnlyTransparent &= VisualSurface.IsTranslucent(material);
                 var filter = renderer is MeshRenderer ? renderer.GetComponent<MeshFilter>() : null;
                 var mesh = filter != null ? filter.sharedMesh : null;
                 if (renderer.isPartOfStaticBatch)
@@ -121,7 +124,8 @@ namespace ChooGuard.App.Fps.TrainDeparture
                 {
                     if (!meshes.TryGetValue(mesh, out r.Mesh))
                     {
-                        if (cached.TryGetValue(mesh,out var cache))
+                        if (sharedGeometry != null && sharedGeometry.TryGetValue(mesh, out var shared)) r.Mesh = shared;
+                        else if (cached.TryGetValue(mesh,out var cache))
                         {
                             if (cache.Matches(mesh)) {r.Mesh=cache.Data;CachedMeshes++;}
                             else diagnostics.Add(mesh.name + ": stale CPU geometry cache; bake again");
@@ -138,6 +142,7 @@ namespace ChooGuard.App.Fps.TrainDeparture
                             if(supported){g.Validate();g.Bvh=VisualTriangleBvh.Build(g.Vertices,g.Submeshes);r.Mesh=g;RuntimeBuiltMeshes++;}
                         }
                         meshes.Add(mesh,r.Mesh);
+                        if (r.Mesh != null && sharedGeometry != null) sharedGeometry[mesh] = r.Mesh;
                         if(r.Mesh!=null)
                         {
                             GeometryBytes+=r.Mesh.PayloadBytes;
@@ -208,9 +213,9 @@ namespace ChooGuard.App.Fps.TrainDeparture
                 (i & 2) == 0 ? b.min.y : b.max.y, (i & 4) == 0 ? b.min.z : b.max.z)));
             return result;
         }
-        public bool Resolve(Camera camera, out VisualAimHit hit)
+        public bool Resolve(Camera camera, out VisualAimHit hit, bool opaqueOnly = false)
         {
-            hit = default; SelectedRecord = null; LastTriangles = 0; LastCandidates = 0; LastBvhNodes = 0;
+            hit = default; SelectedRecord = null; LastTriangles = 0; LastCandidates = 0; LastBvhNodes = 0; LastQueryUncertain = false;
             if (camera == null || station == null) return false;
             long start = Stopwatch.GetTimestamp();
             foreach(var lod in lods)
@@ -233,6 +238,7 @@ namespace ChooGuard.App.Fps.TrainDeparture
             foreach (int id in candidates)
             {
                 var r = records[id]; var renderer = r.Renderer;
+                if (opaqueOnly && r.OnlyTransparent) continue;
                 if (renderer == null || !renderer.enabled || renderer.forceRenderingOff || renderer.shadowCastingMode == ShadowCastingMode.ShadowsOnly || !renderer.gameObject.activeInHierarchy ||
                     (camera.cullingMask & (1 << renderer.gameObject.layer)) == 0) continue;
                 if(r.LodGroup>=0)
@@ -271,6 +277,7 @@ namespace ChooGuard.App.Fps.TrainDeparture
                     for(int slot=sub;slot<=lastSlot;slot++)
                     {
                         var surface=r.Surfaces[slot];float facing=det*determinantSign;
+                        if (opaqueOnly && surface.Transparent && surface.Alpha < .5f) continue;
                         if(surface.Cull==2&&facing<=0||surface.Cull==1&&facing>=0)continue;
                         if(!surface.Supported || surface.NeedsAlpha && surface.SampleTextureAlpha && surface.Texture != null &&
                             (surface.BoxMap?geometry.Normals.Length!=geometry.Vertices.Length:geometry.Uv.Length!=geometry.Vertices.Length))
@@ -284,14 +291,14 @@ namespace ChooGuard.App.Fps.TrainDeparture
                                    VisualSurface.BoxUv(localToWorld.MultiplyPoint3x4(geometry.Vertices[cidx]),normalToWorld.MultiplyVector(geometry.Normals[cidx]))*v;
                             else uv=geometry.Uv[a]*(1-u-v)+geometry.Uv[b]*u+geometry.Uv[cidx]*v;
                         }
-                        if(!surface.Accept(uv)){if(!surface.Supported)uncertain=Mathf.Min(uncertain,t);continue;}
+                        if(!surface.Accept(uv,opaqueOnly)){if(!surface.Supported)uncertain=Mathf.Min(uncertain,t);continue;}
                         best=t;SelectedRecord=r;
                         hit=new VisualAimHit {Renderer=r.Renderer,Point=ray.GetPoint(t),Distance=t,Submesh=sub,Triangle=j/3};
                     }
                 }
             }
             LastQueryMs = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
-            if (uncertain <= best) { hit = default; SelectedRecord = null; }
+            if (uncertain <= best) { hit = default; SelectedRecord = null; LastQueryUncertain = true; }
             return hit.Renderer != null;
         }
     }

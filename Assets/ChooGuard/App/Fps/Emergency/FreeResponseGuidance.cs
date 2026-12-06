@@ -19,14 +19,18 @@ namespace ChooGuard.App.Fps.Emergency
         readonly Waypoint waypoint = new Waypoint();
         readonly List<Vector3> trial = new List<Vector3>();
         readonly List<Component> candidates = new List<Component>();
+        readonly List<Vector3> approaches = new List<Vector3>();
         Extinguisher[] extinguishers;
         CallPointButton[] callPoints;
         AedCabinet[] cabinets;
         Component selected;
         string selectedKind;
+        Vector3 selectedApproach;
         GuideRoute planner;
         public string Instruction { get; private set; } = "";
         public bool HoldPosition { get; private set; }
+        public bool TargetsEquipment(Hazard target) => ReferenceEquals(target, waypoint) && waypoint.HasApproach;
+        public bool EquipmentInReach => selected != null && EquipmentAccess.CanSeeAndReach(selected, session.Player, session.Player.transform.position);
 
         public FreeResponseGuidance(EmergencySession session) { this.session = session; }
 
@@ -44,17 +48,21 @@ namespace ChooGuard.App.Fps.Emergency
 
         void Fire(FireHazard fire, ResponseAssessment score, ref Hazard target)
         {
+            session.Evaluation.RefreshAlarmRequirement();
             if (!score.Has(ResponseAction.Report)) { Instruction = "1 · 안전한 곳에서 화재 상황 보고\nQ를 누른 채 ‘역무실 · … 보고’ 선택 → Q 놓기\n견학 모드의 화재 보고는 119 소방 요청을 함께 전달합니다."; return; }
             if (!score.Has(ResponseAction.Dispatch)) { Instruction = "2 · 119 소방 출동 요청\nQ 무전에서 119 소방 요청을 선택하세요."; return; }
             if (!score.Has(ResponseAction.Evacuate)) { Instruction = "3 · 승객 대피 안내\nQ를 누른 채 ‘대피 안내방송 요청’ 선택 → Q 놓기\n승객에게 직접 대피 방향을 안내해도 반영됩니다."; return; }
+            if (!score.Excluded(ResponseAction.Alarm) && !score.Has(ResponseAction.Alarm))
+            {
+                callPoints ??= UnityEngine.Object.FindObjectsByType<CallPointButton>(FindObjectsSortMode.None);
+                if (Equipment("callpoint", callPoints, c => !c.Pressed, "발신기", out var point))
+                { target = point; Instruction = "4 · 발신기로 화재 경보\n표시된 발신기를 바라보고 E · 비상벨 울리기\n대피 통로를 확보하고 연기 속으로 들어가지 마세요."; return; }
+                Instruction = "4 · 발신기 접근 경로 확인 불가\n위험 구역으로 들어가지 말고 대피를 유지하세요.\n안전거리에서 F7 → ‘초기진화 중단·대피 전환 보고’";
+                HoldPosition = true;
+                return;
+            }
             if (!fire.Extinguished && !score.Has(ResponseAction.Withdraw))
             {
-                if (!session.Incidents.AlarmRinging && !score.Has(ResponseAction.Alarm))
-                {
-                    callPoints ??= UnityEngine.Object.FindObjectsByType<CallPointButton>(FindObjectsSortMode.None);
-                    if (Equipment("callpoint", callPoints, c => !c.Pressed, "발신기", out var point))
-                    { target = point; Instruction = "4 · 발신기로 화재 경보\n표시된 발신기를 바라보고 E · 비상벨 울리기\n대피 통로를 확보하고 연기 속으로 들어가지 마세요."; return; }
-                }
                 var held = session.Hands.Held;
                 if (held == null || held.Defective || held.Agent <= .01f || held.Type != ExtinguishAgent.Powder)
                 {
@@ -115,7 +123,9 @@ namespace ChooGuard.App.Fps.Emergency
             target = null;
             planner ??= new GuideRoute(session.World);
             session.Incidents.GiveKnownObstructions(planner);
-            if (selectedKind != kind || selected == null || !(selected is T cached) || !cached.gameObject.activeInHierarchy || !valid(cached) || planner.BlocksKnownDestination(cached.transform.position))
+            if (selectedKind != kind || selected == null || !(selected is T cached) || !cached.gameObject.activeInHierarchy || !valid(cached) ||
+                planner.BlocksKnownDestination(cached.transform.position) || cached is Extinguisher &&
+                (planner.BlocksKnownDestination(selectedApproach) || !EquipmentAccess.CanSeeAndReach(cached, session.Player, selectedApproach)))
             {
                 selected = null; selectedKind = kind; candidates.Clear();
                 foreach (var item in available) if (item != null && item.gameObject.activeInHierarchy && valid(item)) candidates.Add(item);
@@ -124,25 +134,40 @@ namespace ChooGuard.App.Fps.Emergency
                 foreach (var item in candidates)
                 {
                     if (planner.BlocksKnownDestination(item.transform.position)) continue;
-                    var proposed = waypoint.Place(item, label, session.World.Describe(item.transform.position));
-                    if (planner.Plan(origin, proposed, trial) == GuideRoute.Outcome.NoRoute) continue;
-                    selected = item; break;
+                    if (!(item is Extinguisher))
+                    {
+                        var destination = waypoint.Place(item, label, session.World.Describe(item.transform.position));
+                        if (planner.Plan(origin, destination, trial) != GuideRoute.Outcome.NoRoute) { selected = item; break; }
+                        continue;
+                    }
+                    EquipmentAccess.Approaches(item, session.Player, approaches);
+                    foreach (var approach in approaches)
+                    {
+                        if (planner.BlocksKnownDestination(approach)) continue;
+                        var proposed = waypoint.Place(item, label, session.World.Describe(item.transform.position), approach);
+                        if (planner.Plan(origin, proposed, trial, .6f) == GuideRoute.Outcome.NoRoute) continue;
+                        selected = item; selectedApproach = approach; break;
+                    }
+                    if (selected != null) break;
                 }
             }
             if (selected == null) return false;
-            target = waypoint.Place(selected, label, session.World.Describe(selected.transform.position));
+            target = waypoint.Place(selected, label, session.World.Describe(selected.transform.position), selected is Extinguisher ? selectedApproach : (Vector3?)null);
             return true;
         }
 
         sealed class Waypoint : Hazard
         {
             string label;
-            public Hazard Place(Component item, string name, string where)
-            { Id = "response-waypoint-" + item.GetInstanceID(); Position = item.transform.position; Where = where; label = name; return this; }
+            Vector3 approach;
+            public bool HasApproach { get; private set; }
+            public Hazard Place(Component item, string name, string where, Vector3? access = null)
+            { Id = "response-waypoint-" + item.GetInstanceID(); Position = item.transform.position; Where = where; label = name; HasApproach = access.HasValue; approach = access ?? Position; return this; }
+            public override Vector3 Scene => approach;
             public override string Label => label;
             public override float NoticeRadius => 0;
             public override float DangerRadius => 0;
-            public override float ApproachRadius => .8f;
+            public override float ApproachRadius => HasApproach ? 0 : .8f;
             public override bool Blocks(Vector3 position) => false;
             public override bool Reportable => false;
             public override string Visible => label;

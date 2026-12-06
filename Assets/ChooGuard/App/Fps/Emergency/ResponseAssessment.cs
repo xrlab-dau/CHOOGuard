@@ -23,7 +23,7 @@ namespace ChooGuard.App.Fps.Emergency
     /// <summary>Observed game actions, not a medical qualification or survival estimate. See docs/free-mode-assessment.md.</summary>
     public sealed class ResponseAssessment
     {
-        public const string Revision = "2026-11-25-r1";
+        public const string Revision = "2026-12-05-r2";
         public sealed class Item
         {
             public ResponseAction Action;

@@ -56,6 +56,21 @@ namespace ChooGuard.Tests.EditMode
             Assert.That(score.Score, Is.EqualTo(100));
         }
         [Test]
+        public void UninstalledCallPointIsExcludedWithoutPretendingItWasPressed()
+        {
+            var score = new ResponseAssessment(true, false);
+            score.Exclude(ResponseAction.Alarm, "현재 장면에 조작 가능한 발신기가 없음");
+            score.Mark(ResponseAction.Aware, 0);
+            score.Mark(ResponseAction.Report, 1); score.Mark(ResponseAction.Dispatch, 1);
+            score.Mark(ResponseAction.Evacuate, 2); score.Mark(ResponseAction.Pin, 3);
+            score.Mark(ResponseAction.SprayStarted, 4); score.Mark(ResponseAction.Suppress, 5);
+            score.Mark(ResponseAction.Handover, 6);
+            Assert.That(score.Score, Is.EqualTo(100));
+            Assert.That(score.Done, Is.EqualTo(score.Total));
+            Assert.That(score.Has(ResponseAction.Alarm), Is.False);
+            Assert.That(score.Mark(ResponseAction.Alarm, 7), Is.False);
+        }
+        [Test]
         public void LatePrerequisiteCannotRepairFirstSprayEvenInTheSameFrame()
         {
             var score = new ResponseAssessment(true, false);

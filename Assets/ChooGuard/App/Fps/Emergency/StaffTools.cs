@@ -38,6 +38,24 @@ namespace ChooGuard.App.Fps.Emergency
 
         private Transform clippedHose;
         private bool clippedHoseLooked;
+        private Renderer[] visibleBody;
+
+        public bool TryVisibleBounds(out Bounds bounds)
+        {
+            visibleBody ??= GetComponentsInChildren<Renderer>(true);
+            return EquipmentAccess.VisibleBounds(visibleBody, out bounds);
+        }
+
+        /// <summary>Runtime only: the pickup collider follows the visible mesh, never an empty historical marker.</summary>
+        public void PrepareVisual()
+        {
+            visibleBody = GetComponentsInChildren<Renderer>(true);
+            if (!TryVisibleBounds(out _)) return;
+            var bounds = Props.LocalBounds(transform);
+            var box = GetComponent<BoxCollider>() ?? gameObject.AddComponent<BoxCollider>();
+            box.center = bounds.center; box.size = Vector3.Max(bounds.size, Vector3.one * .01f);
+            foreach (var collider in GetComponentsInChildren<Collider>()) if (collider != box) collider.enabled = false;
+        }
 
         /// <summary>The clipped hose of the body model, its position the valve outlet (null when the model has none).</summary>
         public Transform ClippedHose
@@ -86,7 +104,8 @@ namespace ChooGuard.App.Fps.Emergency
 
         public bool CanInteract(FirstPersonResponder responder, out string reason)
         {
-            bool available = Hands != null && !Held && responder != null && !responder.IsPaused;
+            bool available = Hands != null && !Held && responder != null && !responder.IsPaused &&
+                EquipmentAccess.CanSeeAndReach(this, responder, responder.transform.position);
             reason = available ? null : "";
             return available;
         }
@@ -315,6 +334,8 @@ namespace ChooGuard.App.Fps.Emergency
                 tool.Serial = inspectable.SerialNumber;
                 tool.Defective = inspectable.PressureOutOfRange || inspectable.MechanicallyDefective;
                 tool.Hands = this;
+                tool.PrepareVisual();
+                EquipmentAccess.Prepare(tool);
                 Destroy(inspectable);
             }
             foreach (var fixture in Object.FindObjectsByType<Facilities.StationFixture>(FindObjectsSortMode.None))
@@ -524,6 +545,7 @@ namespace ChooGuard.App.Fps.Emergency
             var floor = Physics.Raycast(ahead + Vector3.up * .5f, Vector3.down, out var hit, 4f, ~0, QueryTriggerInteraction.Ignore) ? hit.point : ahead - Vector3.up * 1.5f;
             tool.transform.SetPositionAndRotation(floor, Quaternion.Euler(0, view.eulerAngles.y, 0));
             foreach (var collider in tool.GetComponentsInChildren<Collider>()) collider.enabled = true;
+            tool.PrepareVisual();
             foreach (var renderer in heldRenderers) renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
             session.RefreshGuide();
         }

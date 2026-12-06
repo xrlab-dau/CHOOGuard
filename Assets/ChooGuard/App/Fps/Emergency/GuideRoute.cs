@@ -81,14 +81,14 @@ namespace ChooGuard.App.Fps.Emergency
         /// first at the staff member's feet). <see cref="Outcome.Arrived"/> when they stand within the ring's reach already — inside the hazard's own danger
         /// too — and <see cref="Outcome.NoRoute"/> when what is known leaves no way (or the staff member is off the floor).
         /// </summary>
-        public Outcome Plan(Vector3 origin, Hazard target, List<Vector3> route, float arrivalMargin = 2f)
+        public Outcome Plan(Vector3 origin, Hazard target, List<Vector3> route, float arrivalMargin = 2f, bool allowArrival = true)
         {
             route.Clear();
             var scene = target.Scene;
             float radius = target.ApproachRadius;
             var apart = origin - scene;
             float arrival = radius + Mathf.Max(0, arrivalMargin);
-            if (Mathf.Abs(apart.y) < 2.5f && apart.x * apart.x + apart.z * apart.z <= arrival * arrival) return Outcome.Arrived;
+            if (allowArrival && Mathf.Abs(apart.y) < 2.5f && apart.x * apart.x + apart.z * apart.z <= arrival * arrival) return Outcome.Arrived;
             if (!floor.Sample(origin, 2.5f, out var start) || Mathf.Abs(start.y - origin.y) > 2.5f) return Outcome.NoRoute;
             Begin(target);
             if (!Approaches(scene, radius)) return Outcome.NoRoute;

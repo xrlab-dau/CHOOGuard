@@ -13,6 +13,7 @@ using Newtonsoft.Json.Linq;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
+using UnityEngine.AI;
 
 namespace ChooGuard.Tests.PlayMode
 {
@@ -44,6 +45,7 @@ namespace ChooGuard.Tests.PlayMode
             session.Player.SetExternalInputMode(true);
             session.Player.Resume(false);
             session.Incidents.enabled = false;
+            for (int frame = 0; frame < 300 && session.Crowd.People.Count < session.Passengers; frame++) yield return null;
             Time.timeScale = 0;
         }
         [UnityTearDown]
@@ -58,6 +60,7 @@ namespace ChooGuard.Tests.PlayMode
         [UnityTest, Timeout(1200000)]
         public IEnumerator ManualCommitInvalidatesPendingNaturalReplyAndBothScenariosUseRealActions()
         {
+            CheckExtinguisherAimBindings();
             var director = session.Incidents;
             Assert.That(director.TryStartAdministratorIncident(PracticeLesson.None, out _), Is.False);
             Assert.That(director.NaturalGenerationPaused, Is.False);
@@ -152,6 +155,7 @@ namespace ChooGuard.Tests.PlayMode
             // Fresh session, same loaded station. No private incident-state reset or second origin in one shift.
             yield return SceneManager.UnloadSceneAsync(SceneManager.GetSceneByName(SceneFlow.EmergencyScene));
             yield return null;
+            EmergencySession.NextSeed = 20261013;
             typeof(PracticeShift).GetMethod("EnsureSession", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null);
             yield return Ready();
             director = session.Incidents;
@@ -194,6 +198,44 @@ namespace ChooGuard.Tests.PlayMode
             done(new Dictionary<string, JevAnswer> { [question.Id] = new JevAnswer { Score = 1 } });
         }
 
+        void CheckExtinguisherAimBindings()
+        {
+            var origin = session.Player.transform.position;
+            float yaw = session.Player.YawDegrees;
+            var rows = new JArray();
+            var inaccessible = new List<string>();
+            foreach (var tool in UnityEngine.Object.FindObjectsByType<Extinguisher>(FindObjectsSortMode.None).Where(t => t.Hands == session.Hands))
+            {
+                var renderers = tool.GetComponentsInChildren<Renderer>().Where(r => r.enabled && !r.forceRenderingOff).ToArray();
+                var bounds = new Bounds(tool.transform.position, Vector3.zero);
+                if (renderers.Length > 0) { bounds = renderers[0].bounds; foreach (var r in renderers) bounds.Encapsulate(r.bounds); }
+                bool visible = false;
+                var blockers = new JArray();
+                for (int i = 0; i < 16 && !visible; i++)
+                {
+                    var offset = Quaternion.Euler(0, i * 22.5f, 0) * Vector3.forward * 1.25f;
+                    if (!NavMesh.SamplePosition(tool.transform.position + offset, out var floor, .5f, NavMesh.AllAreas) || Mathf.Abs(floor.position.y - tool.transform.position.y) > 1) continue;
+                    var eye = floor.position + Vector3.up * session.Player.EyeHeight;
+                    var direction = bounds.center - eye;
+                    if (Physics.Raycast(eye, direction.normalized, out var hit, direction.magnitude + .03f, ~(1 << 2), QueryTriggerInteraction.Ignore))
+                        blockers.Add(hit.collider.name);
+                    else continue;
+                    if (!hit.collider.transform.IsChildOf(tool.transform)) continue;
+                    float aimYaw = Mathf.Atan2(direction.x, direction.z) * Mathf.Rad2Deg;
+                    float pitch = -Mathf.Atan2(direction.y, new Vector2(direction.x, direction.z).magnitude) * Mathf.Rad2Deg;
+                    session.Player.RestorePhysicalPose(floor.position, aimYaw, pitch);
+                    Physics.SyncTransforms(); session.Player.RefreshInteraction();
+                    visible = renderers.Length > 0 && ReferenceEquals(session.Player.CurrentInteraction, tool);
+                }
+                rows.Add(new JObject { ["serial"] = tool.Serial, ["position"] = tool.transform.position.ToString("F3"), ["visualCentre"] = bounds.center.ToString("F3"), ["visualSize"] = bounds.size.ToString("F3"), ["renderers"] = renderers.Length, ["physicalAimHit"] = visible, ["firstHits"] = blockers });
+                if (!visible) inaccessible.Add(tool.Serial);
+            }
+            session.Player.RestorePhysicalPose(origin, yaw, 0);
+            System.IO.File.WriteAllText("Library/LocalReview/fire-equipment-aim-bindings.json", rows.ToString());
+            Debug.Log("CG_FIRE_EQUIPMENT_AIM_BINDINGS " + rows);
+            Assert.That(inaccessible, Is.Empty, "Each body must have an aimable collider. Render visibility and real pickup are checked separately at the guidance endpoint.");
+        }
+
         void CheckGuidedAedErrand(CollapseHazard patient)
         {
             const string key = "chooguard.guidance";
@@ -206,10 +248,18 @@ namespace ChooGuard.Tests.PlayMode
             {
                 PlayerPrefs.SetInt(key, (int)GuidanceLevel.Guided);
                 session.RefreshGuide();
+                if (session.GuideTarget?.Label != "AED 보관함")
+                    foreach (var device in UnityEngine.Object.FindObjectsByType<AedCabinet>(FindObjectsSortMode.None).Where(c => c.Hands == session.Hands))
+                    {
+                        var probes = new List<Vector3>(); EquipmentAccess.Approaches(device, session.Player, probes);
+                        Debug.Log("CG_AED_ACCESS position=" + device.transform.position + " approaches=" + probes.Count);
+                        var views = (IDictionary)typeof(EquipmentAccess).GetField("views", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+                        if (views.Contains(device)) Debug.Log("CG_AED_VISUAL_DIAGNOSTICS " + string.Join(" | ", ((ChooGuard.App.Fps.TrainDeparture.VisualSceneIndex)Field(views[device], "Index")).Diagnostics));
+                    }
                 Assert.That(session.GuideTarget?.Label, Is.EqualTo("AED 보관함"));
                 Assert.That(session.ResponseGuide.Instruction, Does.Contain("AED 확보"));
                 cabinet = UnityEngine.Object.FindObjectsByType<AedCabinet>(FindObjectsSortMode.None)
-                    .First(c => (c.transform.position - session.GuideTarget.Position).sqrMagnitude < .01f);
+                    .First(c => c.Hands == session.Hands && (c.transform.position - session.GuideTarget.Position).sqrMagnitude < .01f);
                 Assert.That(cabinet.Hands, Is.SameAs(session.Hands));
                 Assert.That(session.Evaluation.Assessment.Has(ResponseAction.Delivered), Is.False);
                 session.Player.RestorePhysicalPose(StationWorld.OnNavMesh(cabinet.transform.position), yaw, 0);
@@ -248,6 +298,13 @@ namespace ChooGuard.Tests.PlayMode
                 Assert.That(session.ResponseGuide.Instruction, Does.Contain("승객 대피 안내"));
                 Call(director, "Announce");
                 session.RefreshGuide();
+                var callPoints = UnityEngine.Object.FindObjectsByType<CallPointButton>(FindObjectsSortMode.None);
+                if (callPoints.Length == 0)
+                {
+                    Assert.That(session.Evaluation.Assessment.Excluded(ResponseAction.Alarm), Is.True, "A station with no call point must not lose points for it.");
+                    Assert.That(session.Evaluation.Assessment.Has(ResponseAction.Alarm), Is.False, "Exclusion is not a performed action.");
+                    Assert.That(session.Evaluation.Report(), Does.Contain("현재 장면에 조작 가능한 발신기가 없음"));
+                }
                 if (session.GuideTarget?.Label == "발신기")
                 {
                     var buttons = UnityEngine.Object.FindObjectsByType<CallPointButton>(FindObjectsSortMode.None);
@@ -265,7 +322,14 @@ namespace ChooGuard.Tests.PlayMode
                 var goal = session.GuideTarget.Position;
                 session.RefreshGuide(); session.RefreshGuide();
                 Assert.That(session.GuideTarget.Position, Is.EqualTo(goal), "Repeated refresh must not keep choosing another appliance.");
-                session.Player.RestorePhysicalPose(StationWorld.OnNavMesh(goal), yaw, 0);
+                var access = session.GuideTarget.Scene;
+                var aim = tool.GetComponentsInChildren<Renderer>().First(r => r.enabled).bounds.center - (access + Vector3.up * session.Player.EyeHeight);
+                float accessYaw = Mathf.Atan2(aim.x, aim.z) * Mathf.Rad2Deg;
+                float accessPitch = -Mathf.Atan2(aim.y, new Vector2(aim.x, aim.z).magnitude) * Mathf.Rad2Deg;
+                session.Player.RestorePhysicalPose(access, accessYaw, accessPitch);
+                Physics.SyncTransforms(); session.Player.RefreshInteraction();
+                Assert.That(session.Player.CurrentInteraction, Is.SameAs(tool), "The actual guidance endpoint must expose the real extinguisher, not a wall or empty marker.");
+                CaptureEquipmentView();
                 session.RefreshGuide();
                 Assert.That(session.GuideStatus, Is.EqualTo(EmergencySession.GuideState.Arrived));
                 Assert.That(((IDictionary)Field(session.Hud.Compass, "markers")).Contains("guide-next"), Is.True, "Arrival must not erase the destination.");
@@ -273,7 +337,7 @@ namespace ChooGuard.Tests.PlayMode
                 Call(view, "LateUpdate");
                 Assert.That(view.DestinationVisible, Is.True);
                 Assert.That(session.GuideTarget?.Label, Is.EqualTo("소화기"), "Arrival alone must not advance the objective.");
-                Assert.That(tool.TryInteract(session.Player, out _), Is.True);
+                Assert.That(session.Player.TryInteract(), Is.True);
                 session.RefreshGuide();
                 Assert.That(session.GuideTarget, Is.SameAs(fire));
                 Assert.That(session.ResponseGuide.Instruction, Does.Contain("안전핀"));
@@ -293,6 +357,30 @@ namespace ChooGuard.Tests.PlayMode
                 session.Hands.Drop();
                 session.Player.RestorePhysicalPose(origin, yaw, 0);
                 if (had) PlayerPrefs.SetInt(key, previous); else PlayerPrefs.DeleteKey(key);
+            }
+        }
+
+        void CaptureEquipmentView()
+        {
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return;
+            var target = RenderTexture.GetTemporary(1024, 576, 24, RenderTextureFormat.ARGB32);
+            var previous = RenderTexture.active;
+            Texture2D picture = null;
+            try
+            {
+                var request = new UnityEngine.Rendering.RenderPipeline.StandardRequest { destination = target };
+                if (!UnityEngine.Rendering.RenderPipeline.SupportsRenderRequest(session.Player.PlayerCamera, request)) return;
+                UnityEngine.Rendering.RenderPipeline.SubmitRenderRequest(session.Player.PlayerCamera, request);
+                RenderTexture.active = target;
+                picture = new Texture2D(1024, 576, TextureFormat.RGB24, false);
+                picture.ReadPixels(new Rect(0, 0, 1024, 576), 0, 0); picture.Apply();
+                System.IO.File.WriteAllBytes("Library/LocalReview/extinguisher-visible-approach.png", picture.EncodeToPNG());
+            }
+            finally
+            {
+                RenderTexture.active = previous;
+                if (picture != null) UnityEngine.Object.Destroy(picture);
+                RenderTexture.ReleaseTemporary(target);
             }
         }
     }

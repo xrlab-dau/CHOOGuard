@@ -13,6 +13,7 @@ namespace ChooGuard.App.Fps.Emergency
     {
         readonly EmergencySession session;
         float seconds, effectiveSpray;
+        Facilities.CallPointButton[] callPoints;
         public Hazard Target { get; private set; }
         public ResponseAssessment Assessment { get; private set; }
         public FreeResponseEvaluation(EmergencySession owner) { session = owner; }
@@ -24,6 +25,7 @@ namespace ChooGuard.App.Fps.Emergency
             if (!fire && !(hazard is CollapseHazard c && c.NotBreathingNormally)) return;
             Target = hazard;
             Assessment = new ResponseAssessment(fire, administrator);
+            RefreshAlarmRequirement();
             session.Log.Add("자율 평가 시작 · " + Assessment.Title + (administrator ? " · 관리자 발생" : " · 자연발생"));
         }
         public void Observe(Hazard target)
@@ -32,6 +34,17 @@ namespace ChooGuard.App.Fps.Emergency
             if (target == Target) Record(ResponseAction.Aware);
         }
         public bool Matches(Hazard target) => Assessment != null && target != null && target == Target;
+        public void RefreshAlarmRequirement()
+        {
+            if (!(Target is FireHazard) || Assessment == null || Assessment.Has(ResponseAction.Alarm) || Assessment.Excluded(ResponseAction.Alarm)) return;
+            if (session.Incidents.AlarmRinging) { Assessment.Exclude(ResponseAction.Alarm, "이미 화재경보가 작동 중"); return; }
+            if (Assessment.Has(ResponseAction.Withdraw)) { Assessment.Exclude(ResponseAction.Alarm, "안전한 대피 전환 · 발신기 재접근 생략"); return; }
+            callPoints ??= UnityEngine.Object.FindObjectsByType<Facilities.CallPointButton>(FindObjectsSortMode.None);
+            foreach (var button in callPoints)
+                if (button != null && button.enabled && button.gameObject.activeInHierarchy && !button.Pressed &&
+                    button.GetComponentInChildren<Collider>() is Collider collider && collider.enabled && EquipmentAccess.TryVisibleBounds(button, out _)) return;
+            Assessment.Exclude(ResponseAction.Alarm, "현재 장면에 조작 가능한 발신기가 없음");
+        }
         public void Record(ResponseAction action)
         {
             if (Assessment == null) return;
@@ -113,7 +126,7 @@ namespace ChooGuard.App.Fps.Emergency
             if (session.Player == null || session.Player.IsPaused || dt <= 0) return;
             seconds += dt;
             if (Assessment == null) Consider(session.Incidents.Main, session.Incidents.AdministratorIncident);
-            if (Target is FireHazard && session.Incidents.AlarmRinging) Assessment?.Exclude(ResponseAction.Alarm, "이미 화재경보가 작동 중");
+            if (Assessment?.Excluded(ResponseAction.Alarm) == false) RefreshAlarmRequirement();
             if (!(Target is CollapseHazard patient) || Assessment == null || Assessment.Finalized) return;
             if (patient.Treated) return;
             if (!patient.NotBreathingNormally)
