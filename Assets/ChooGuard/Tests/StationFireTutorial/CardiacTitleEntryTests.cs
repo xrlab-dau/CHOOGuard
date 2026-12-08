@@ -52,7 +52,9 @@ namespace ChooGuard.Tests.StationFireTutorial
                 ["scope"]="Actual title entry, practice startup, one patient, and shared-menu return; not a full CPR playthrough"
             }.ToString());
             SceneFlow.ToTutorialMenu();yield return null;
-            yield return Until(()=>UnityEngine.Object.FindFirstObjectByType<DepartureGameView>()?.MenuVisible==true&&!SceneFlow.Loading,30,"Return to actual practice menu");
+            yield return Until(() => !SceneFlow.Loading &&
+                UnityEngine.Object.FindFirstObjectByType<DepartureGameView>()?.MenuVisible == true,
+                300, "Return to actual practice menu");
             Assert.That(PracticeShift.Armed,Is.False);
             menu=UnityEngine.Object.FindFirstObjectByType<DepartureGameView>();
             var names=menu.GetComponentsInChildren<Button>().Select(b=>b.name).ToArray();

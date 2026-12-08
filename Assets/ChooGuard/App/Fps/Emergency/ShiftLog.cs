@@ -220,6 +220,8 @@ namespace ChooGuard.App.Fps.Emergency
         private readonly List<float> enumerationMs = new List<float>(), enumerationCpu = new List<float>();
         private readonly List<float> requestMs = new List<float>(), requestCpu = new List<float>();
         private readonly List<float> totalMs = new List<float>(), totalCpu = new List<float>();
+        private readonly double startedRealSeconds = Time.realtimeSinceStartupAsDouble;
+        private readonly List<(float gameSeconds, double realSeconds)> beatTimes = new List<(float, double)>();
         // 한 프레임에 디렉터가 쓴 시간(조각들의 합)과 조각 종류별 시간.
         private readonly List<float> frameMs = new List<float>(), frameCpu = new List<float>();
         private readonly List<float>[] sliceMs = { new List<float>(), new List<float>(), new List<float>() };
@@ -278,6 +280,7 @@ namespace ChooGuard.App.Fps.Emergency
             var total = enumeration + asked;
             totalMs.Add(total.WallMs);
             totalCpu.Add(total.CpuMs);
+            beatTimes.Add((session.ShiftSeconds, Time.realtimeSinceStartupAsDouble - startedRealSeconds));
             allocatedKb.Add(allocatedKilobytes);
         }
 
@@ -302,6 +305,16 @@ namespace ChooGuard.App.Fps.Emergency
 
         public JObject ToJson(int events, int newEmergencies)
         {
+            var timing = new JArray();
+            for (int i = 0; i < beatTimes.Count; i++)
+            {
+                timing.Add(new JObject
+                {
+                    ["game_s"] = Math.Round(beatTimes[i].gameSeconds, 3),
+                    ["real_s"] = Math.Round(beatTimes[i].realSeconds, 3),
+                    ["work_ms"] = Math.Round(totalMs[i], 3),
+                });
+            }
             return new JObject
             {
                 ["rate_scale"] = RateScale, ["rounds"] = Rounds, ["unanswered_rounds"] = Unanswered, ["rated_candidates"] = Judged, ["vanished_draws"] = Vanished, ["vanished"] = vanished,
@@ -317,6 +330,7 @@ namespace ChooGuard.App.Fps.Emergency
                     ["by_slice_kind"] = new JObject { ["step"] = SliceStats(SliceKind.Step), ["close"] = SliceStats(SliceKind.Close), ["answer"] = SliceStats(SliceKind.Answer) },
                 },
                 ["gc_kilobytes_per_heartbeat"] = Percentiles(allocatedKb),
+                ["heartbeat_timing"] = timing,
                 ["hazard_columns"] = new JArray("t", "dt", "origin_per_second", "development_per_second", "candidates", "rated", "top_terms"),
                 ["hazard"] = trajectory,
             };

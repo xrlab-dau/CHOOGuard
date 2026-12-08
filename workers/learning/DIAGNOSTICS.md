@@ -35,6 +35,11 @@ py -3 workers/learning/diagnose_jev.py 'D:\cg-data\jev-run\jev-shift-00.jsonl' -
 | `no_http_response` | HTTP 코드 0 또는 -1. 시간 초과·DNS·TLS·취소 중 무엇인지 이 필드만으로 구분 불가 |
 | `other_http_status` | 나머지 유효 HTTP 코드 |
 
+`by_purpose`의 `client_failure_reasons`는 해당 목적의 기록에서 Unity 클라이언트가 남긴
+`failure_reason`을 센다. 예를 들어 HTTP 코드가 같은 0이어도 클라이언트가 구분한
+`Timeout`과 `Network`의 건수를 볼 수 있다. `None`은 클라이언트가 성공으로 분류한 건수다.
+이 필드가 없는 이전 기록은 `not_recorded`, 알 수 없는 값은 `other`로 집계한다.
+
 답변 범위 검사는 클라이언트가 이미 파싱해 기록한 객체의 ID를 비교한다. 답변의 의미·확률·
 유효 범위를 재검증하거나 원래 서버 응답을 복구하지 않는다. 기존 `validate_capture.py`의
 "HTTP 200 + 비어 있지 않은 답변" 집계보다 부분 답변을 자세히 분리하며, 기존 수집 검증은 그대로 유지한다.
