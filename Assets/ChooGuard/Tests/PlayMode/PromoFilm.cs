@@ -12,7 +12,8 @@ namespace ChooGuard.Tests.PlayMode
     /// rolls, <see cref="Time.captureFramerate"/> holds game time to exactly 1/60 s per rendered frame, so crowds, animation and
     /// the shift clock move as in real time however slowly the machine renders; ffmpeg joins the JPGs at 60 fps afterwards.
     /// A cinematic shot uses its own camera (URP post-processing and SMAA on, no HUD: screen overlay canvases never reach it);
-    /// a gameplay shot films the player's camera with the HUD drawn into it. Off by default; needs a graphics device.
+    /// a gameplay shot films the player's camera with the HUD drawn into it. Each take gets a directory under the shot name.
+    /// The Unity log records its path. Off by default; needs a graphics device.
     /// </summary>
     [DefaultExecutionOrder(10000)]
     internal sealed class PromoFilm : MonoBehaviour
@@ -82,9 +83,8 @@ namespace ChooGuard.Tests.PlayMode
 
         private void Open(string name, float seconds, Camera camera)
         {
-            folder = Path.Combine(Root, name);
-            if (Directory.Exists(folder)) Directory.Delete(folder, true);
-            Directory.CreateDirectory(folder);
+            folder = PracticeVideoRecorder.CreateTakeDirectory(Path.Combine(Root, name));
+            Debug.Log("CG_PROMO_VIDEO " + folder);
             view = camera;
             frames = Mathf.CeilToInt(seconds * Fps);
             target = new RenderTexture(Width, Height, 24, RenderTextureFormat.ARGB32);
