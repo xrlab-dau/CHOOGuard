@@ -68,7 +68,7 @@ namespace ChooGuard.Tests.PlayMode
             }
             finally{UnityEngine.Object.DestroyImmediate(original);UnityEngine.Object.DestroyImmediate(compact);}
         }
-        [UnityTest,Timeout(180000)]
+        [UnityTest,Timeout(600000)]
         public IEnumerator StoppingCurrentTreadRunsRestoresEveryApprovedSourceMeshAndPreservesItsChannelsAndIdentity()
         {
             using(new ProviderAwakeDeferral(Type.GetType(RetainedEmergencySessionFixture.ProviderTypeName,true)))

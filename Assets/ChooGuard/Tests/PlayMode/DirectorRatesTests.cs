@@ -1,11 +1,52 @@
+using System.Collections;
 using ChooGuard.App.Fps.Emergency;
+using Newtonsoft.Json.Linq;
 using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
 
 namespace ChooGuard.Tests.PlayMode
 {
     // 실시간 디렉터의 추첨: 얼마나 자주·얼마나 늦게 물었는지가 아니라 지나간 게임 시간만이 사건 확률을 정한다.
     public sealed class DirectorRatesTests
     {
+        [UnityTest]
+        public IEnumerator CompletedHeartbeatsRecordRealTimeWhileGameTimeIsPaused()
+        {
+            var owner = new GameObject("Director timing test");
+            owner.SetActive(false);
+            float previousTimeScale = Time.timeScale;
+            try
+            {
+                var session = owner.AddComponent<EmergencySession>();
+                double beforeStart = Time.realtimeSinceStartupAsDouble;
+                var record = new DirectorRecord(session);
+                Time.timeScale = 0;
+                Assert.That(record.ToJson(0, 0)["heartbeat_timing"].HasValues, Is.False);
+
+                record.Beat(new Cost { WallMs = 3 }, null, 0);
+                double firstBeatUpperBound = Time.realtimeSinceStartupAsDouble - beforeStart + .001;
+                yield return new WaitForSecondsRealtime(.05f);
+                record.Beat(new Cost { WallMs = 4 }, new Cost { WallMs = 1 }, 0);
+
+                var report = record.ToJson(0, 0);
+                var samples = (JArray)report["heartbeat_timing"];
+                Assert.That(samples.Count, Is.EqualTo(2));
+                Assert.That((int)report["heartbeat_ms"]["heartbeats"], Is.EqualTo(samples.Count));
+                Assert.That((double)samples[0]["game_s"], Is.EqualTo(session.ShiftSeconds));
+                Assert.That((double)samples[1]["game_s"], Is.EqualTo(session.ShiftSeconds));
+                Assert.That((double)samples[0]["real_s"], Is.InRange(0d, firstBeatUpperBound));
+                Assert.That((double)samples[1]["real_s"] - (double)samples[0]["real_s"], Is.GreaterThan(.04));
+                Assert.That((double)samples[0]["work_ms"], Is.EqualTo(3));
+                Assert.That((double)samples[1]["work_ms"], Is.EqualTo(5));
+            }
+            finally
+            {
+                Time.timeScale = previousTimeScale;
+                Object.Destroy(owner);
+            }
+        }
+
         private static float EventShare(float[] rates, float total, int steps, int trials, int seed, out float firstShare)
         {
             var random = new System.Random(seed);
