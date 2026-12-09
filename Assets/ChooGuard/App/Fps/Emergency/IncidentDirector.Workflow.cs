@@ -119,6 +119,7 @@ namespace ChooGuard.App.Fps.Emergency
             handedOver = true;
             session.Evaluation?.Handover(responder);
             if (Main is FireHazard) session.FireLesson?.OnHandedOver();
+            session.OrderLesson?.Signal(PracticeSignal.Handover, Main != null ? Main.Label : null);
             string team = Teams.Name(responder.Team);
             string summary = string.Join("; ", Enumerable.Range(0, handoverReview.Count).Select(i => ReviewNames[i] + ": " + handoverReview.Section(i)));
             Say(team + "에 인계합니다: " + summary + ".");

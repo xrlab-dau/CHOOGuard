@@ -14,6 +14,8 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using UnityEngine.AI;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 
 namespace ChooGuard.Tests.PlayMode
 {
@@ -60,7 +62,9 @@ namespace ChooGuard.Tests.PlayMode
         [UnityTest, Timeout(1200000)]
         public IEnumerator ManualCommitInvalidatesPendingNaturalReplyAndBothScenariosUseRealActions()
         {
+            yield return CheckConsoleKeyboard();
             CheckExtinguisherAimBindings();
+            CheckExtinguisherAccessPoints();
             var director = session.Incidents;
             Assert.That(director.TryStartAdministratorIncident(PracticeLesson.None, out _), Is.False);
             Assert.That(director.NaturalGenerationPaused, Is.False);
@@ -196,6 +200,74 @@ namespace ChooGuard.Tests.PlayMode
         {
             yield return null;
             done(new Dictionary<string, JevAnswer> { [question.Id] = new JevAnswer { Score = 1 } });
+        }
+
+        IEnumerator CheckConsoleKeyboard()
+        {
+            var console = session.GetComponentInChildren<FreeResponseConsole>(true);
+            // Match IntegratedInputPlayModeTests: a batch Editor has no focused
+            // Game view, so its default focus policy discards injected keys.
+            var previousSettings = InputSystem.settings.hideFlags == HideFlags.HideAndDontSave
+                ? UnityEngine.Object.Instantiate(InputSystem.settings) : InputSystem.settings;
+            var testSettings = UnityEngine.Object.Instantiate(previousSettings);
+            testSettings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+            testSettings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            InputSystem.settings = testSettings;
+            var keyboard = InputSystem.AddDevice<Keyboard>();
+            try
+            {
+                foreach (var key in new[] { Key.F8, Key.F8, Key.F7, Key.F7 })
+                {
+                    bool wasOpen = console.Open;
+                    InputSystem.QueueStateEvent(keyboard, new KeyboardState(key));
+                    yield return null;
+                    Assert.That(console.Open, Is.EqualTo(!wasOpen), key + " must toggle the console through its keyboard update.");
+                    InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                    yield return null;
+                }
+                Assert.That(console.Open, Is.False);
+                Assert.That(session.Player.IsPaused, Is.False);
+                Assert.That(session.Pause.Suppressed, Is.False);
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(keyboard);
+                InputSystem.settings = previousSettings;
+                UnityEngine.Object.Destroy(testSettings);
+                Time.timeScale = 0;
+            }
+        }
+
+        void CheckExtinguisherAccessPoints()
+        {
+            var origin = session.Player.transform.position;
+            float yaw = session.Player.YawDegrees;
+            var approaches = new List<Vector3>();
+            var rows = new JArray();
+            int accessible = 0;
+            try
+            {
+                foreach (var tool in UnityEngine.Object.FindObjectsByType<Extinguisher>(FindObjectsSortMode.None).Where(t => t.Hands == session.Hands))
+                {
+                    EquipmentAccess.Approaches(tool, session.Player, approaches);
+                    rows.Add(new JObject { ["serial"] = tool.Serial, ["approaches"] = approaches.Count });
+                    if (approaches.Count == 0) continue; // Guidance must exclude an inaccessible original placement.
+                    Assert.That(tool.TryVisibleBounds(out var bounds), Is.True);
+                    foreach (var feet in approaches)
+                    {
+                        var aim = bounds.center - (feet + Vector3.up * session.Player.EyeHeight);
+                        session.Player.RestorePhysicalPose(feet, Mathf.Atan2(aim.x, aim.z) * Mathf.Rad2Deg,
+                            -Mathf.Atan2(aim.y, new Vector2(aim.x, aim.z).magnitude) * Mathf.Rad2Deg);
+                        Physics.SyncTransforms(); session.Player.RefreshInteraction();
+                        Assert.That(session.Player.CurrentInteraction, Is.SameAs(tool), tool.Serial + " approach must target its actual body.");
+                    }
+                    accessible++;
+                }
+                Assert.That(accessible, Is.GreaterThan(0), "At least one registered extinguisher must remain available.");
+                System.IO.File.WriteAllText("Library/LocalReview/fire-equipment-access-points.json", rows.ToString());
+                Debug.Log("CG_FIRE_EQUIPMENT_ACCESS_POINTS " + rows);
+            }
+            finally { session.Player.RestorePhysicalPose(origin, yaw, 0); }
         }
 
         void CheckExtinguisherAimBindings()
