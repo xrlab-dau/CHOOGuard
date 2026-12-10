@@ -26,6 +26,7 @@ namespace ChooGuard.Tests.PlayMode
     {
         private string savedKey;
         private PromoFilm film;
+        private bool recordingSetupCompleted;
 
         [SetUp]
         public void SetUp()
@@ -33,11 +34,15 @@ namespace ChooGuard.Tests.PlayMode
             if (!PromoFilm.On) Assert.Ignore(PromoFilm.Variable + " 가 없어 홍보 영상을 찍지 않습니다.");
             savedKey = Environment.GetEnvironmentVariable(JevKey.Variable);
             Environment.SetEnvironmentVariable(JevKey.Variable, "off");
+            recordingSetupCompleted = true;
         }
 
         [UnityTearDown]
         public IEnumerator TearDown()
         {
+            // Unity calls this coroutine even when the NUnit setup ignored the shot.
+            if (!recordingSetupCompleted) yield break;
+            recordingSetupCompleted = false;
             Time.captureFramerate = 0;
             if (film != null) UnityEngine.Object.Destroy(film.gameObject);
             Environment.SetEnvironmentVariable(JevKey.Variable, savedKey);
@@ -396,6 +401,34 @@ namespace ChooGuard.Tests.PlayMode
             if (film != null) UnityEngine.Object.Destroy(film.gameObject);
             film = null;
             yield return null;
+        }
+    }
+
+    public sealed class PromoFilmSetupTests
+    {
+        [Test]
+        public void SkippingAnUnconfiguredRecordingPreservesTheTestEnvironment()
+        {
+            string output = Environment.GetEnvironmentVariable(PromoFilm.Variable);
+            string key = Environment.GetEnvironmentVariable(JevKey.Variable);
+            float captureDelta = Time.captureDeltaTime;
+            try
+            {
+                Environment.SetEnvironmentVariable(PromoFilm.Variable, null);
+                Environment.SetEnvironmentVariable(JevKey.Variable, "off");
+                Time.captureFramerate = 24;
+                var fixture = new PromoFilmTests();
+                Assert.Throws<IgnoreException>(() => fixture.SetUp());
+                Assert.That(fixture.TearDown().MoveNext(), Is.False, "Skipped filming must not start a scene load.");
+                Assert.That(Environment.GetEnvironmentVariable(JevKey.Variable), Is.EqualTo("off"));
+                Assert.That(Time.captureFramerate, Is.EqualTo(24));
+            }
+            finally
+            {
+                Time.captureDeltaTime = captureDelta;
+                Environment.SetEnvironmentVariable(JevKey.Variable, key);
+                Environment.SetEnvironmentVariable(PromoFilm.Variable, output);
+            }
         }
     }
 }
