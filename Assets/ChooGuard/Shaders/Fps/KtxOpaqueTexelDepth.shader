@@ -18,6 +18,9 @@ Shader "ChooGuard/KTX/OpaqueTexelDepth"
             ZTest LEqual
             Cull [_Cull]
             ColorMask 0
+            // 같은 메시의 투명 색 패스(URP Lit, ZTest LEqual)가 이 깊이와 미세하게 달라 면 단위로 지고 이기며 깜빡였다.
+            // 깊이를 한 단계 뒤로 밀어 자기 차체 색은 늘 통과하고, 차체 안쪽 부품은 계속 가려지게 한다.
+            Offset 1, 1
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
