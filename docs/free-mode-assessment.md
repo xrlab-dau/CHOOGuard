@@ -125,3 +125,5 @@ EditMode 15개와 PlayMode 35개를 확인했다. 첫 PlayMode 실행에서는 3
 등록된 소화기 3개 모두의 메시·조준 판정을 확인하고 각 장비 주변 32개 후보 지점을 검사했다. `BSN-CONC-2F-03`에서 허용된 접근 지점은 23개이며, 이 지점들에서 실제 플레이어의 상호작용 대상이 해당 소화기인지 확인했다. `BSN-CONC-2F-01`·`02`는 허용된 접근 지점이 없어 안내 후보에서 제외됐다. 콜라이더 검사에 더해, 주변 정적 배치 메시의 원본 연결이나 재질을 확인할 수 없는 경우에도 접근을 보수적으로 거절한다. 원본 연결용 `DepartureVisualFocus`는 별도 `TrainDepartureDemo` 장면에만 있어 현재 역 장면의 소화기에 재사용할 근거가 없다. 따라서 두 장비가 모든 방향에서 실제로 가려졌다고 단정하지 않으며, 현재 장면에서 모든 소화기를 사용할 수 있다는 의미도 아니다. 원본 구조물과 배치는 변경하지 않았다.
 
 검사 결과는 `Library/LocalReview/final-20261210/edit.xml`, `play.xml`, `play-admin-r2.xml`에, 장비별 결과는 `Library/LocalReview/fire-equipment-access-points.json`에 남겼다. 모든 화재 발생 위치·자연발생 사건 조합, 실제 온라인 AI 응답과 학교 PC의 프레임 성능을 전수 검증한 것은 아니다.
+
+검사 도중 추가된 develop `e496f6b654`(#357·#355)도 통합했다. 화재 발생 위치·승객 자세·KTX 깊이 표시와 의존성 갱신을 유지하며 자율 평가 훅을 보존했다. 이 상태에서 `AdministratorIncidentTests`, `FireSpotSceneTests`, `CollapseClearanceSceneTests` 3개를 그래픽 PlayMode로 재실행해 모두 통과했다(`latest-integration-play.xml`). 관리자 화재·심정지의 실제 행동, 현재 장면의 가방 화재 후보 위치, 벽 앞에서 쓰러진 환자의 머리 겹침을 확인했다. 이 추가 검사에서도 소화기 01·02번의 접근 후보 제외 제한은 동일했다.

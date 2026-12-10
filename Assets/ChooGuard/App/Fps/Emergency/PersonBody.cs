@@ -123,6 +123,8 @@ namespace ChooGuard.App.Fps.Emergency
             goalPending = false;
             sidestep = Vector3.zero;
             Forget();
+            // 쪼그려 앉은 채로는 걷지 않는다: 먼저 일어서고, 일어선 뒤에 걷는다(그동안 HoldLow 가 걸음을 미룬다).
+            if (Animator != null && Animator.GetBool(CrouchId)) { SetCrouch(false); SetCough(false); }
             if (Seat != SeatPhase.None || Scripted) return false;
             // 막 일어선 순간이나 길 구멍에서 빠져나오는 중처럼 아직 길 위가 아니면, 길 위에 서는 대로 이어서 간다.
             if (!OnNavMesh) { goalPending = true; return false; }
@@ -381,6 +383,40 @@ namespace ChooGuard.App.Fps.Emergency
         public void SetCough(bool on) { if (Animator != null) Animator.SetBool(CoughId, on); }
         public void SetFilm(bool on) { if (Animator != null) Animator.SetBool(FilmId, on); }
         public void SetIdle(int variant) { if (Animator != null) Animator.SetInteger(IdleId, variant); }
+        /// <summary>
+        /// Before a free collapse: turns (in place) to the heading whose lying line is clearest, so the head and feet do not
+        /// end up inside a wall, parapet or bench (2026-12-01 홍보 영상: 유리벽을 보고 서 있던 승객이 쓰러지자 머리가 난간에 묻혔다).
+        /// The fall clip's direction is not assumed: both ends of the line along the heading must be free. The current heading
+        /// wins when it is already clear; otherwise the nearest of the eight compass turns with the most room.
+        /// </summary>
+        public void TurnToLieClear()
+        {
+            const float Length = 1.9f, Radius = .22f, Height = .35f;
+            var origin = transform.position + Vector3.up * Height;
+            var start = Vector3.ProjectOnPlane(transform.forward, Vector3.up);
+            if (start.sqrMagnitude < 1e-4f) start = Vector3.forward;
+            start.Normalize();
+            float Free(Vector3 direction)
+            {
+                float free = Length;
+                foreach (var hit in Physics.SphereCastAll(origin, Radius, direction, Length, ~0, QueryTriggerInteraction.Ignore))
+                {
+                    if (hit.distance <= 0 || hit.collider.GetComponentInParent<PersonBody>() != null) continue;
+                    free = Mathf.Min(free, hit.distance);
+                }
+                return free;
+            }
+            float bestRoom = -1, bestTurn = 0;
+            foreach (float turn in new[] { 0f, 45f, -45f, 90f, -90f, 135f, -135f, 180f })
+            {
+                var direction = Quaternion.AngleAxis(turn, Vector3.up) * start;
+                float room = Mathf.Min(Free(direction), Free(-direction));
+                if (room > bestRoom + .05f) { bestRoom = room; bestTurn = turn; }
+                if (turn == 0 && room >= Length - .01f) return;
+            }
+            if (bestTurn != 0) transform.rotation = Quaternion.AngleAxis(bestTurn, Vector3.up) * transform.rotation;
+        }
+
         /// <summary>Collapses where they stand and lies on the floor (unconscious). Not for seated people.</summary>
         public void SetDown(bool on)
         {
@@ -776,6 +812,7 @@ namespace ChooGuard.App.Fps.Emergency
                 if (supported == null) StopSupporting();
                 else { FollowSupported(); if (Animator != null) Drive(scriptedSpeed, true); return; }
             }
+            if (HoldLow()) { if (Animator != null) Drive(0, true); return; }
             if (sidestep != Vector3.zero) { if (!Scripted && OnNavMesh) StepAside(); else sidestep = Vector3.zero; }
             WatchStranded();
             ResumeGoal();
@@ -821,6 +858,65 @@ namespace ChooGuard.App.Fps.Emergency
             if (walk < .1f) walk = 1;
             if (run <= walk) run = walk * 2.7f;
             return strides[controller] = (walk, run);
+        }
+
+        private static readonly int[] lowStates =
+        {
+            Animator.StringToHash("숙이기"), Animator.StringToHash("숙인 채"), Animator.StringToHash("일어서기"),
+            KneelDownState, TreatState, KneelUpState, Animator.StringToHash("쓰러지는 중"), Animator.StringToHash("쓰러짐"),
+            Animator.StringToHash("앉은 채 늘어짐"),
+        };
+
+        /// <summary>
+        /// Crouched, kneeling, down on the floor or slumped — or still getting up from it. The body does not move across the
+        /// floor in such a pose (2026-12-01 홍보 영상: 쓰러진 사람 곁에 쪼그려 앉은 사람들이 앉은 자세 그대로 밀려다녔다).
+        /// </summary>
+        public bool LowPose
+        {
+            get
+            {
+                if (Animator == null) return false;
+                // Treat 는 걷다가 멈춘 뒤에야 무릎을 꿇는다(구급대원은 Treat 를 켠 채 처치할 자리까지 걸어간다): 무릎 꿇은 상태로만 본다.
+                if (Animator.GetBool(CrouchId) || Animator.GetBool(DownId) || Animator.GetBool(SlumpId)) return true;
+                int state = Animator.GetCurrentAnimatorStateInfo(0).shortNameHash;
+                if (System.Array.IndexOf(lowStates, state) >= 0) return true;
+                return Animator.IsInTransition(0) && System.Array.IndexOf(lowStates, Animator.GetNextAnimatorStateInfo(0).shortNameHash) >= 0;
+            }
+        }
+
+        private bool lowHeld;
+
+        /// <summary>
+        /// While in a <see cref="LowPose"/> on the navmesh the body stays put: its own walk is stopped and the crowd solver may not
+        /// push it (others pressing round a casualty slid the helpers, crouched, and the casualty, lying, across the floor; people
+        /// who had taken cover in the quake walked off still getting up). The transform stops following the agent, and the agent
+        /// is drawn back under the body each frame. A walk asked for meanwhile waits; it starts once the body is up on its feet,
+        /// from where it stands. Someone kneeling on the way to a spot (a paramedic, the CPR colleague) still settles onto it:
+        /// they kneel as they slow down, a hand's breadth short (CardiacTutorialTests needs the last centimetres).
+        /// </summary>
+        private bool HoldLow()
+        {
+            bool low = !Scripted && OnNavMesh && LowPose && !(hasGoal && Kneeling);
+            if (!low)
+            {
+                if (!lowHeld) return false;
+                lowHeld = false;
+                // 탈것·대본 걸음이 넘겨받았으면(Scripted) 위치 갱신은 그쪽이 되돌린다(링크는 일부러 끈 채 탄다).
+                if (!Scripted && Agent.isActiveAndEnabled)
+                {
+                    if (Agent.isOnNavMesh) Agent.nextPosition = transform.position;
+                    Agent.updatePosition = true;
+                }
+                if (hasGoal && OnNavMesh) { Agent.isStopped = false; Replan(); }
+                return false;
+            }
+            if (!lowHeld) { lowHeld = true; sidestep = Vector3.zero; stuckSince = -1; lostSince = -1; }
+            // 다른 코드가 몸을 옮겼으면(ReturnToNavMesh 등은 updatePosition 을 다시 켠다) 옮긴 그 자리를 붙든다.
+            Agent.updatePosition = false;
+            Agent.isStopped = true;
+            Agent.velocity = Vector3.zero;
+            Agent.nextPosition = transform.position;
+            return true;
         }
 
         // 막힌 몸의 옆걸음: 순간이동하지 않고 비켜설 곳까지 걸은 뒤 원래 가려던 곳으로 다시 길을 찾는다.

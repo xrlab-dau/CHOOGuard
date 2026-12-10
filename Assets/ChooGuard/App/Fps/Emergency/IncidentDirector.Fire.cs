@@ -34,8 +34,9 @@ namespace ChooGuard.App.Fps.Emergency
         private IEnumerable<Transition> FireOrigins(Roster roster) => Chain(
             Passengers(roster, p => p.CarriesPowerBank && Settled(p), Overheat),
             // 쓰레기통은 실제로 놓인 통이다(IncidentDirector.ElectricPlaza 의 배치): 출입구 곁 휴지통은 담배꽁초, 사람이 오가는 분리수거함은 버려진 배터리.
-            Pieces("litter_bin", NearAnExit, bin => BinFire(bin, false)),
-            Pieces("recycling_bin", bin => PeopleNear(bin.transform.position, 10f) > 0, bin => BinFire(bin, true)),
+            // 통 바로 곁(1.2 m)에 누가 서 있거나 앉아 있으면 그 통에서는 불이 나지 않는다: 사람 발밑에서 불이 붙어 보였다.
+            Pieces("litter_bin", bin => NearAnExit(bin) && PeopleNear(bin.transform.position, BagFromOthers) == 0, bin => BinFire(bin, false)),
+            Pieces("recycling_bin", bin => PeopleNear(bin.transform.position, 10f) > 0 && PeopleNear(bin.transform.position, BagFromOthers) == 0, bin => BinFire(bin, true)),
             UnderfloorOrigins());
 
         /// <summary>Running gear under a KTX car smokes: any car of the set standing at the platform that people can reach, once the doors have opened for the arrivals.</summary>
@@ -124,15 +125,63 @@ namespace ChooGuard.App.Fps.Emergency
                 var car = Train.CarAt(owner.transform.position);
                 spot.y = (car != null ? car.Entry.floor : .45f) + Train.Carrier.position.y;
             }
-            else
-            {
-                var side = owner.transform.right * (world.Chance(.5f) ? .5f : -.5f) + owner.transform.forward * .3f;
-                spot = Floor(StationWorld.OnNavMesh(owner.transform.position + side, 1f));
-            }
+            else spot = BagSpot(owner) ?? Floor(StationWorld.OnNavMesh(owner.transform.position + owner.transform.right * .9f + owner.transform.forward * .2f, 1f));
             if (!InsideBuilding(spot)) spot = Floor(owner.transform.position);
             if (!InsideBuilding(spot)) return;
             var fire = Ignite(spot, "승객 가방 속 보조배터리", "가방", magnitude, "", aboard ? Train.Carrier : null, aboard);
             owner.Notice(fire, false);
+        }
+
+        /// <summary>Nearest (m) the overheating bag may be to its owner, and to anyone else.</summary>
+        public const float BagFromOwner = .85f, BagFromOthers = 1.2f;
+
+        /// <summary>
+        /// Where the overheating bag lies: on the floor beside its owner at about arm's length (where a bag is put down), clear of
+        /// the bench or seat (not on it, not under it) and as far as it can be from everybody else. At half a metre it lit under the
+        /// owner's legs, and on a bench with neighbours under theirs (2026-12-01 홍보 영상: 벤치 끝에 앉은 승객 발밑에서 불이 났다).
+        /// Null when no such floor is near.
+        /// </summary>
+        private Vector3? BagSpot(Passenger owner)
+        {
+            var at = owner.transform.position;
+            var right = Vector3.ProjectOnPlane(owner.transform.right, Vector3.up).normalized;
+            var forward = Vector3.ProjectOnPlane(owner.transform.forward, Vector3.up).normalized;
+            Vector3? best = null;
+            float bestRoom = -1;
+            // 옆으로 1 m 쯤이 먼저다(앞으로 1 m 는 걸어가는 길 한가운데가 되기 쉽다).
+            foreach (var (side, ahead) in new[] { (1f, .2f), (-1f, .2f), (1.1f, -.3f), (-1.1f, -.3f), (.8f, .8f), (-.8f, .8f), (1.3f, .6f), (-1.3f, .6f), (0f, 1.1f) })
+            {
+                if (!UnityEngine.AI.NavMesh.SamplePosition(at + right * side + forward * ahead, out var hit, .4f, UnityEngine.AI.NavMesh.AllAreas)) continue;
+                var spot = hit.position;
+                var gap = spot - at;
+                if (Mathf.Abs(gap.y) > .35f) continue;
+                gap.y = 0;
+                if (gap.magnitude < BagFromOwner || gap.magnitude > 1.7f) continue;
+                if (!ClearFloor(spot)) continue;
+                float room = float.PositiveInfinity;
+                foreach (var person in crowd.People)
+                {
+                    if (person == null || person == owner || person.Aboard) continue;
+                    var d = person.transform.position - spot;
+                    if (Mathf.Abs(d.y) > 2.5f) continue;
+                    d.y = 0;
+                    room = Mathf.Min(room, d.magnitude);
+                }
+                // 남과 충분히 떨어진 자리 중에서는 앞에 둔(옆 1 m) 자리를 고른다. 모두 가까우면 가장 덜 가까운 자리.
+                float score = room >= BagFromOthers ? BagFromOthers : room;
+                if (score > bestRoom + .01f) { bestRoom = score; best = Floor(spot); }
+            }
+            return best;
+        }
+
+        /// <summary>Open floor: nothing solid (a bench, a seat, a wall) at the spot or above it within 1.2 m, people aside.</summary>
+        private static bool ClearFloor(Vector3 spot)
+        {
+            foreach (var collider in Physics.OverlapSphere(spot + Vector3.up * .3f, .25f, ~0, QueryTriggerInteraction.Ignore))
+                if (collider.GetComponentInParent<PersonBody>() == null) return false;
+            foreach (var hit in Physics.RaycastAll(spot + Vector3.up * .05f, Vector3.up, 1.2f, ~0, QueryTriggerInteraction.Ignore))
+                if (hit.collider.GetComponentInParent<PersonBody>() == null) return false;
+            return true;
         }
 
         private void StartUnderfloorFire(TrainService.Car car, float magnitude)
