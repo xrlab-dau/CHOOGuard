@@ -67,6 +67,11 @@ namespace ChooGuard.Tests.PlayMode
             connection.Observe(JevLane.Director, 7, JevFailure.None, now);
             Assert.That(connection.Failures(JevLane.Director), Is.Zero);
             Assert.That(connection.Describe(JevLane.Director, now), Does.StartWith("연결 회복 확인 중"));
+            Assert.That(connection.Summary(now, ""), Does.StartWith("JEV 판단 상태"));
+            connection.Observe(JevLane.Director, 8, JevFailure.None, now + 1);
+            Assert.That(connection.Summary(now + 1, ""), Does.StartWith("JEV 판단 상태"));
+            connection.Observe(JevLane.Director, 9, JevFailure.None, now + 2);
+            Assert.That(connection.Summary(now + 2, ""), Does.StartWith("JEV 사건 판단 정상"));
         }
 
         [Test]
