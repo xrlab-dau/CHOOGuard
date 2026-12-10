@@ -1,3 +1,9 @@
+// [AI-ATTRIBUTION-20261202] GPT-6.1-sol 활용 출처
+// [AI] GPT-6.1-sol; 사용일 2026-11-26; 프롬프트 기록부 #28.
+// 활용 범위: 다음 행동·장비 위치·도착 경계 안내의 생성·수정 초안 및 결함 보완.
+// 사용자 검토: 실제 조작에서 막히는 조건을 제보하고 수정 요구사항과 적용 범위를 판단했습니다.
+// 세부 근거: 프롬프트 기록부의 해당 번호와 결과보고서 「AI 활용 코드 출처」 부록.
+// [/AI-ATTRIBUTION-20261202]
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -75,19 +81,29 @@ namespace ChooGuard.App.Fps.Emergency
         /// first at the staff member's feet). <see cref="Outcome.Arrived"/> when they stand within the ring's reach already — inside the hazard's own danger
         /// too — and <see cref="Outcome.NoRoute"/> when what is known leaves no way (or the staff member is off the floor).
         /// </summary>
-        public Outcome Plan(Vector3 origin, Hazard target, List<Vector3> route)
+        public Outcome Plan(Vector3 origin, Hazard target, List<Vector3> route, float arrivalMargin = 2f, bool allowArrival = true)
         {
             route.Clear();
             var scene = target.Scene;
             float radius = target.ApproachRadius;
             var apart = origin - scene;
-            if (Mathf.Abs(apart.y) < 2.5f && apart.x * apart.x + apart.z * apart.z <= (radius + 2f) * (radius + 2f)) return Outcome.Arrived;
+            float arrival = radius + Mathf.Max(0, arrivalMargin);
+            if (allowArrival && Mathf.Abs(apart.y) < 2.5f && apart.x * apart.x + apart.z * apart.z <= arrival * arrival) return Outcome.Arrived;
             if (!floor.Sample(origin, 2.5f, out var start) || Mathf.Abs(start.y - origin.y) > 2.5f) return Outcome.NoRoute;
             Begin(target);
             if (!Approaches(scene, radius)) return Outcome.NoRoute;
             if (ByFloor(start, route) || ByGraph(start, route)) return route.Count >= 2 ? Outcome.Route : Outcome.NoRoute;
             route.Clear();
             return Outcome.NoRoute;
+        }
+
+        /// <summary>Equipment itself must be outside known danger, even if the player is already within its arrival radius.</summary>
+        public bool BlocksKnownDestination(Vector3 position)
+        {
+            foreach (var hazard in Hazards)
+                if (hazard != null && hazard.Active && hazard.Localized && hazard.Blocks(position)) return true;
+            foreach (var closure in Closures) if (Covers(closure, position)) return true;
+            return false;
         }
 
         // ── 아는 것 ─────────────────────────────────────────────────────────

@@ -43,6 +43,7 @@ namespace ChooGuard.App.Fps.Emergency
         {
             target = null;
             if (!PlayerKnowsIncident || Stage != Phase.Incident) return false;
+            if (session.ResponseGuide?.TryGetTarget(out var responseTarget) == true) { target = responseTarget; return true; }
             // 쓰러진 사람을 확인했고 AED 가 아직 곁에 없으면 길 안내는 먼저 AED 보관함으로 간다(2026-10-31).
             if (TryAedErrand(out var errand)) { target = errand; return true; }
             if (Main != null && GuideTarget(Main)) { target = Main; return true; }
@@ -347,11 +348,12 @@ namespace ChooGuard.App.Fps.Emergency
         private void Execute(Transition transition, float magnitude, int candidates, string detail)
         {
             // A rating may return after another origin has already taken effect. Recheck the session boundary at commit time.
-            if (transition == null || Stage == Phase.Ended || transition.Origin && (Stage != Phase.Calm || composedOrigins.Count > 0)) return;
+            if (transition == null || Stage == Phase.Ended || NaturalGenerationPaused && !administratorCommitting || transition.Origin && (Stage != Phase.Calm || composedOrigins.Count > 0)) return;
             var previousMain = Main;
             transition.Apply(Mathf.Clamp01(magnitude));
             // A final physical precondition can refuse application. It must not consume the shift's one independent incident.
             if (transition.Origin && (Main == previousMain || Stage != Phase.Incident)) return;
+            session.Evaluation?.Consider(Main, AdministratorIncident);
             log.Composed(transition.Kind, transition.Key, transition.Origin, magnitude, candidates, detail);
             lastDevelopment[transition.Key] = Time.time;
             lastDevelopment[transition.Kind] = Time.time;
@@ -531,6 +533,7 @@ namespace ChooGuard.App.Fps.Emergency
         private void Know(Hazard hazard, string how)
         {
             if (hazard == null || !known.Add(hazard)) return;
+            session.Evaluation?.Observe(hazard);
             if (!PlayerKnowsIncident)
             {
                 PlayerKnowsIncident = true;
@@ -606,10 +609,19 @@ namespace ChooGuard.App.Fps.Emergency
             log.Add("역무실에 " + hazard.Label + " 보고 · " + hazard.Where);
             Say(hazard.ReportLine);
             Office(hazard.OfficeReply);
-            foreach (var agency in hazard.Dispatch) Call(agency, "역무실 신고");
+            bool requestedHelp = false;
+            foreach (var agency in hazard.Dispatch)
+            {
+                Call(agency, "역무실 신고");
+                if (hazard is FireHazard && agency == Agency.Fire || hazard is CollapseHazard && agency == Agency.Medical) requestedHelp = true;
+            }
             var hold = hazard.TrainHold;
             if (hold != null && Train != null) Train.Holds.Add(hold);
             if (hazard is FireHazard fire) session.FireLesson?.OnReported(fire);
+            session.Evaluation?.Report(hazard);
+            // This player action explicitly asks the office for the dispatch in OfficeReply.
+            // Citizen/office auto-calls alone must never award a player action.
+            if (requestedHelp) session.Evaluation?.Help(hazard);
             session.OrderLesson?.Signal(PracticeSignal.Report, hazard.Label);
             Reported(hazard);
         }
@@ -622,6 +634,7 @@ namespace ChooGuard.App.Fps.Emergency
             session.Announce(pa.Line, pa.Text);
             ApplyAnnouncement(pa.Scope, Main.Position, pa.Radius, Main);
             if (Main is FireHazard && (pa.Scope == PaScope.EvacuateArea || pa.Scope == PaScope.EvacuateStation)) session.FireLesson?.OnEvacuationAnnounced();
+            if (Main is FireHazard && (pa.Scope == PaScope.EvacuateArea || pa.Scope == PaScope.EvacuateStation)) session.Evaluation?.Fire(ResponseAction.Evacuate, Main);
             session.OrderLesson?.Signal(PracticeSignal.Broadcast, ScopeName(pa.Scope));
         }
 
@@ -854,6 +867,8 @@ namespace ChooGuard.App.Fps.Emergency
             return null;
         }
 
+        public Responder GuidanceLead(Agency agency) => PlayerKnowsIncident ? Lead(agency) : null;
+
         /// <summary>
         /// Moves each dispatched team's map marker to its lead's position now and refreshes the status line, four times a second. Markers were
         /// set only when a team spawned and when it arrived, so the map showed a team still at the entrance while it walked 119.5 m (#271).
@@ -966,6 +981,7 @@ namespace ChooGuard.App.Fps.Emergency
         {
             if (Stage == Phase.Ended) return;
             Stage = Phase.Ended;
+            session.Evaluation?.Freeze();
             if (!handedOver) log.Add(heading);
             if (session.Hands.Held != null) session.Hands.Drop();
             session.EndShift();

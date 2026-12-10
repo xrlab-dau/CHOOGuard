@@ -1319,6 +1319,9 @@ namespace ChooGuard.App.Fps.Emergency
             {
                 int told = Crowd.InstructAround(transform.position, responder.transform.position);
                 Crowd.Session.FireLesson?.OnPassengersGuided(told);
+                if (told > 0 && Crowd.Session.Evaluation?.Target is FireHazard fire &&
+                    Mathf.Abs(transform.position.y - fire.Position.y) < 3f && Vector3.Distance(transform.position, fire.Position) < 30f)
+                    Crowd.Session.Evaluation.Fire(ResponseAction.Evacuate, fire);
                 feedback = told > 1 ? "주변 승객 " + told + "명에게 대피 방향을 안내했습니다" : "승객에게 대피 방향을 안내했습니다";
                 return true;
             }

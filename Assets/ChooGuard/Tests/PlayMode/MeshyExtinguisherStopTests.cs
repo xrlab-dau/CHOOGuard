@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using ChooGuard.App.Fps;
 using ChooGuard.App.Fps.Emergency;
 using NUnit.Framework;
 using UnityEngine;
@@ -151,6 +152,73 @@ namespace ChooGuard.Tests.PlayMode
             art.ExtinguisherModel = null;
             Assert.That(Extinguisher.Dress(bare, art), Is.Null);
             Assert.That(bare.GetComponent<Collider>(), Is.Null);
+        }
+
+        [Test]
+        public void AnOffsetBodyCannotLeaveAPickupColliderInEmptySpace()
+        {
+            var marker = new GameObject("offset extinguisher"); made.Add(marker);
+            marker.transform.position = new Vector3(5000, 0, 5000);
+            var oldBox = marker.AddComponent<BoxCollider>(); oldBox.size = new Vector3(.3f, .5f, .2f);
+            var body = Extinguisher.Dress(marker, art);
+            body.transform.localPosition = new Vector3(1.2f, .24f, 0);
+            var tool = marker.AddComponent<Extinguisher>(); tool.PrepareVisual();
+            Physics.SyncTransforms();
+            Assert.That(oldBox.bounds.Contains(marker.transform.position), Is.False);
+            Assert.That(Physics.Raycast(marker.transform.position + Vector3.up * 2, Vector3.down, out _, 3), Is.False, "Empty marker space must not retain an invisible pickup target.");
+            Assert.That(Physics.Raycast(body.transform.position + Vector3.up * 2, Vector3.down, out var hit, 3), Is.True);
+            Assert.That(hit.collider.GetComponent<Extinguisher>(), Is.SameAs(tool));
+        }
+
+        [Test]
+        public void AWallOrMissingVisualPreventsAnExtinguisherPickup()
+        {
+            var marker = new GameObject("occluded extinguisher"); made.Add(marker);
+            marker.transform.position = new Vector3(6000, 0, 6000);
+            Extinguisher.Dress(marker, art);
+            var tool = marker.AddComponent<Extinguisher>(); tool.PrepareVisual();
+            var playerObject = new GameObject("equipment access player"); made.Add(playerObject);
+            playerObject.layer = 2;
+            playerObject.transform.position = marker.transform.position + Vector3.forward * 1.5f;
+            var player = playerObject.AddComponent<FirstPersonResponder>();
+            var wall = GameObject.CreatePrimitive(PrimitiveType.Cube); made.Add(wall);
+            wall.transform.position = marker.transform.position + new Vector3(0, 1, .7f);
+            wall.transform.localScale = new Vector3(2, 3, .2f);
+            Physics.SyncTransforms();
+            Assert.That(EquipmentAccess.CanSeeAndReach(tool, player, playerObject.transform.position), Is.False);
+            wall.SetActive(false); Physics.SyncTransforms();
+            Assert.That(EquipmentAccess.CanSeeAndReach(tool, player, playerObject.transform.position), Is.True);
+            var backFacing = GameObject.CreatePrimitive(PrimitiveType.Quad); made.Add(backFacing);
+            backFacing.transform.position = marker.transform.position + new Vector3(0, 1, .7f);
+            backFacing.transform.localScale = new Vector3(2, 3, 1);
+            backFacing.transform.rotation = Quaternion.FromToRotation(backFacing.GetComponent<MeshFilter>().sharedMesh.normals[0], Vector3.back);
+            Physics.SyncTransforms();
+            Assert.That(tool.TryVisibleBounds(out var bounds), Is.True);
+            var eye = playerObject.transform.position + Vector3.up * player.EyeHeight;
+            var ray = bounds.center - eye;
+            Assert.That(Physics.Raycast(eye, ray.normalized, out var forward, ray.magnitude + .03f, ~(1 << 2), QueryTriggerInteraction.Ignore), Is.True);
+            Assert.That(forward.collider.GetComponent<Extinguisher>(), Is.SameAs(tool), "A forward-only ray misses the back-facing wall and exposes the invisible pickup.");
+            Assert.That(EquipmentAccess.CanSeeAndReach(tool, player, playerObject.transform.position), Is.False, "Reverse sight must also reject a back-facing wall.");
+            backFacing.SetActive(false); Physics.SyncTransforms();
+            var renderOnly = GameObject.CreatePrimitive(PrimitiveType.Cube); made.Add(renderOnly);
+            renderOnly.transform.position = wall.transform.position; renderOnly.transform.localScale = wall.transform.localScale;
+            renderOnly.GetComponent<Collider>().enabled = false;
+            EquipmentAccess.Prepare(tool); Physics.SyncTransforms();
+            Assert.That(EquipmentAccess.CanSeeAndReach(tool, player, playerObject.transform.position), Is.False, "An opaque rendered wall must block the pickup even when it has no collider.");
+            var blended = new Material(Shader.Find("Universal Render Pipeline/Unlit")); made.Add(blended);
+            blended.SetFloat("_Surface", 1); blended.renderQueue = 3000; blended.SetColor("_BaseColor", Color.white);
+            renderOnly.GetComponent<Renderer>().sharedMaterial = blended;
+            EquipmentAccess.Prepare(tool);
+            Assert.That(EquipmentAccess.CanSeeAndReach(tool, player, playerObject.transform.position), Is.False, "A blended material with full alpha is still visually opaque.");
+            blended.SetColor("_BaseColor", new Color(1, 1, 1, .2f)); EquipmentAccess.Prepare(tool);
+            Assert.That(EquipmentAccess.CanSeeAndReach(tool, player, playerObject.transform.position), Is.True);
+            blended.SetFloat("_Surface", 0); EquipmentAccess.Prepare(tool);
+            Assert.That(EquipmentAccess.CanSeeAndReach(tool, player, playerObject.transform.position), Is.False, "An opaque shader surface ignores base alpha even when its render queue is overridden.");
+            renderOnly.SetActive(false);
+            foreach (var renderer in tool.GetComponentsInChildren<Renderer>()) renderer.enabled = false;
+            Assert.That(EquipmentAccess.CanSeeAndReach(tool, player, playerObject.transform.position), Is.False);
+            playerObject.SetActive(false);
+            Time.timeScale = 1;
         }
     }
 }

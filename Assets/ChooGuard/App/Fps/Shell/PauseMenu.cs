@@ -55,14 +55,20 @@ namespace ChooGuard.App.Fps.Shell
 
         private void OnContinue()
         {
-            if (responder == null) return;
-            if (responder.Resume() && !BriefingDone)
+            TryContinue();
+        }
+
+        public bool TryContinue()
+        {
+            if (responder == null || !responder.Resume()) return false;
+            if (!BriefingDone)
             {
                 BriefingDone = true;
                 heading.text = "일시정지";
                 body.text = ControlsText();
                 continueLabel.text = "계속하기";
             }
+            return true;
         }
 
         /// <summary>The controls for the current guidance level (견학 keeps one key press per action).</summary>

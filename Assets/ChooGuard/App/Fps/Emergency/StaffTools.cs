@@ -38,6 +38,24 @@ namespace ChooGuard.App.Fps.Emergency
 
         private Transform clippedHose;
         private bool clippedHoseLooked;
+        private Renderer[] visibleBody;
+
+        public bool TryVisibleBounds(out Bounds bounds)
+        {
+            visibleBody ??= GetComponentsInChildren<Renderer>(true);
+            return EquipmentAccess.VisibleBounds(visibleBody, out bounds);
+        }
+
+        /// <summary>Runtime only: the pickup collider follows the visible mesh, never an empty historical marker.</summary>
+        public void PrepareVisual()
+        {
+            visibleBody = GetComponentsInChildren<Renderer>(true);
+            if (!TryVisibleBounds(out _)) return;
+            var bounds = Props.LocalBounds(transform);
+            var box = GetComponent<BoxCollider>() ?? gameObject.AddComponent<BoxCollider>();
+            box.center = bounds.center; box.size = Vector3.Max(bounds.size, Vector3.one * .01f);
+            foreach (var collider in GetComponentsInChildren<Collider>()) if (collider != box) collider.enabled = false;
+        }
 
         /// <summary>The clipped hose of the body model, its position the valve outlet (null when the model has none).</summary>
         public Transform ClippedHose
@@ -86,7 +104,8 @@ namespace ChooGuard.App.Fps.Emergency
 
         public bool CanInteract(FirstPersonResponder responder, out string reason)
         {
-            bool available = Hands != null && !Held && responder != null && !responder.IsPaused;
+            bool available = Hands != null && !Held && responder != null && !responder.IsPaused &&
+                EquipmentAccess.CanSeeAndReach(this, responder, responder.transform.position);
             reason = available ? null : "";
             return available;
         }
@@ -315,6 +334,8 @@ namespace ChooGuard.App.Fps.Emergency
                 tool.Serial = inspectable.SerialNumber;
                 tool.Defective = inspectable.PressureOutOfRange || inspectable.MechanicallyDefective;
                 tool.Hands = this;
+                tool.PrepareVisual();
+                EquipmentAccess.Prepare(tool);
                 Destroy(inspectable);
             }
             foreach (var fixture in Object.FindObjectsByType<Facilities.StationFixture>(FindObjectsSortMode.None))
@@ -342,6 +363,7 @@ namespace ChooGuard.App.Fps.Emergency
             unit.transform.localPosition = new Vector3(.3f, -.46f, .5f);
             unit.transform.localRotation = Quaternion.Euler(8, 162, 0);
             session.Log.Add("AED 를 들었다 · " + session.World.Describe(session.Player.transform.position));
+            session.RefreshGuide();
         }
 
         /// <summary>Puts the AED back in its own cabinet.</summary>
@@ -352,6 +374,7 @@ namespace ChooGuard.App.Fps.Emergency
             Aed = null;
             cabinet.Store();
             session.Log.Add("AED 를 보관함에 넣었다");
+            session.RefreshGuide();
         }
 
         /// <summary>Sets the AED down on the floor beside <paramref name="person"/> (on the staff member's side).</summary>
@@ -401,6 +424,7 @@ namespace ChooGuard.App.Fps.Emergency
             var line = session.Incidents.AedSetDown(floor);
             // 쓰러진 사람 곁이면 기기가 그 사람을 환자로 알고 음성 절차를 시작할 수 있다(뚜껑은 역무원이 연다).
             unit.Landed(session, session.Incidents.CasualtyNear(floor));
+            session.RefreshGuide();
             return line;
         }
 
@@ -495,6 +519,7 @@ namespace ChooGuard.App.Fps.Emergency
             tool.transform.localPosition = new Vector3(.24f, -.13f, .55f) + grip * pivotFromTop;
             session.Log.Picked(tool);
             session.FireLesson?.OnExtinguisherPicked();
+            session.RefreshGuide();
         }
 
         public void Drop()
@@ -520,7 +545,9 @@ namespace ChooGuard.App.Fps.Emergency
             var floor = Physics.Raycast(ahead + Vector3.up * .5f, Vector3.down, out var hit, 4f, ~0, QueryTriggerInteraction.Ignore) ? hit.point : ahead - Vector3.up * 1.5f;
             tool.transform.SetPositionAndRotation(floor, Quaternion.Euler(0, view.eulerAngles.y, 0));
             foreach (var collider in tool.GetComponentsInChildren<Collider>()) collider.enabled = true;
+            tool.PrepareVisual();
             foreach (var renderer in heldRenderers) renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            session.RefreshGuide();
         }
 
         private GameHud.Slot? Slot()
@@ -569,6 +596,7 @@ namespace ChooGuard.App.Fps.Emergency
                     hud.Toast("안전핀을 뽑았습니다 · 불의 아랫부분을 향해 누른 채 쓸듯이 분사");
                     session.Log.PinPulled(Held);
                     session.FireLesson?.OnPinPulled();
+                    session.Evaluation?.Fire(ResponseAction.Pin);
                     trigger = false;
                 }
                 return;
@@ -587,6 +615,8 @@ namespace ChooGuard.App.Fps.Emergency
             Held.Agent = Mathf.Max(0, Held.Agent - Time.deltaTime / Extinguisher.DischargeSeconds);
             Held.SprayedSeconds += Time.deltaTime;
             session.FireLesson?.OnSpraying();
+            session.Evaluation?.Fire(ResponseAction.Pin);
+            session.Evaluation?.Fire(ResponseAction.SprayStarted);
             // 끝에서부터: 불이 꺼지면 OnFireOut 이 그 위험을 목록에서 빼므로 앞으로 돌면 목록이 바뀌었다는 예외가 난다.
             for (int i = HazardRegistry.Active.Count - 1; i >= 0; i--)
             {
@@ -597,6 +627,7 @@ namespace ChooGuard.App.Fps.Emergency
                 // 한곳만 쏘면 효과가 줄고 불 바닥을 좌우로 쓸어야 제 효과가 난다(간편 조작은 지금처럼 조준만 본다).
                 if (!session.Player.SimpleControls) quality *= SweepFactor(fire);
                 fire.SuppressWith(Held.Type, quality, Time.deltaTime);
+                session.Evaluation?.EffectiveSpray(fire, Time.deltaTime);
                 session.Log.Sprayed(fire, quality, Time.deltaTime);
                 if (fire.Extinguished) { sweep.Remove(fire); session.Incidents.OnFireOut(fire, "역무원 소화기"); }
             }
