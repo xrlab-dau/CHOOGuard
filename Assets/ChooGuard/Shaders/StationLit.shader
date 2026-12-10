@@ -10,6 +10,9 @@ Shader "ChooGuard/StationLit"
         [MainTexture] _BaseMap("Albedo", 2D) = "white" {}
         [MainColor] _BaseColor("Color", Color) = (1,1,1,1)
         [Toggle(_BOXMAP)] _BoxMap("Box Map (world metres)", Float) = 0.0
+        // Depth bias (Offset factor, units). 0 = off. A negative value draws this face in front of a coplanar face (z-fighting fix).
+        _DepthBiasFactor("Depth Bias Factor", Float) = 0.0
+        _DepthBiasUnits("Depth Bias Units", Float) = 0.0
 
         _Cutoff("Alpha Cutoff", Range(0.0, 1.0)) = 0.5
 
@@ -109,6 +112,7 @@ Shader "ChooGuard/StationLit"
             Blend[_SrcBlend][_DstBlend], [_SrcBlendAlpha][_DstBlendAlpha]
             ZWrite[_ZWrite]
             Cull[_Cull]
+            Offset [_DepthBiasFactor], [_DepthBiasUnits]
             AlphaToMask[_AlphaToMask]
 
             HLSLPROGRAM
@@ -250,6 +254,7 @@ Shader "ChooGuard/StationLit"
             ZWrite[_ZWrite]
             ZTest LEqual
             Cull[_Cull]
+            Offset [_DepthBiasFactor], [_DepthBiasUnits]
 
             HLSLPROGRAM
             #pragma target 4.5
@@ -340,6 +345,7 @@ Shader "ChooGuard/StationLit"
             ZWrite On
             ColorMask R
             Cull[_Cull]
+            Offset [_DepthBiasFactor], [_DepthBiasUnits]
 
             HLSLPROGRAM
             #pragma target 2.0
@@ -383,6 +389,7 @@ Shader "ChooGuard/StationLit"
             // Render State Commands
             ZWrite On
             Cull[_Cull]
+            Offset [_DepthBiasFactor], [_DepthBiasUnits]
 
             HLSLPROGRAM
             #pragma target 2.0
