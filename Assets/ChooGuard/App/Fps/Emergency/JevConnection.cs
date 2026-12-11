@@ -124,7 +124,7 @@ namespace ChooGuard.App.Fps.Emergency
         public string Summary(float now, string model)
         {
             string heading = !Rejected && rateLimitUntil <= now && HasAnswer(JevLane.Director) && Failure(JevLane.Director) == JevFailure.None
-                && lanes[(int)JevLane.Director].Block != JevSendBlock.Budget
+                && !Recovering(JevLane.Director) && lanes[(int)JevLane.Director].Block != JevSendBlock.Budget
                 ? "JEV 사건 판단 정상" : "JEV 판단 상태";
             if (!string.IsNullOrEmpty(model)) heading += " · " + model;
             return heading + "\n사건: " + Describe(JevLane.Director, now) +

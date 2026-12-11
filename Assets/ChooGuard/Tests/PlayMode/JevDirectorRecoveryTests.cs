@@ -331,7 +331,7 @@ namespace ChooGuard.Tests.PlayMode
 
         private static Func<T> EmptyRecheck<T>() => () => default;
 
-        [UnityTest]
+        [UnityTest, Timeout(600000)] // Both shifts build the retained station's navigation before their recovery checks.
         public IEnumerator TemporaryFailureRetriesTheSameLiveChoiceAndKeyRejectionStopsIt()
         {
             var candidates = LiveCandidates();
