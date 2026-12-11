@@ -21,6 +21,10 @@ namespace ChooGuard.Tests.PlayMode
         public const string Variable = "CG_PROMO_VIDEO";
         public const int Fps = 60;
         private const int Width = 1920, Height = 1080;
+        /// <summary>MSAA samples for the capture target (1 = off). Set before a take to preview pipeline MSAA.</summary>
+        internal static int Msaa = 1;
+        /// <summary>Post anti-aliasing for cinematic takes (SMAA by default).</summary>
+        internal static AntialiasingMode Antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
 
         /// <summary>Where the camera stands and looks, <paramref name="t"/> seconds into the shot.</summary>
         public delegate void Pose(float t, out Vector3 position, out Quaternion rotation);
@@ -54,7 +58,7 @@ namespace ChooGuard.Tests.PlayMode
             camera.fieldOfView = fieldOfView;
             var data = camera.GetUniversalAdditionalCameraData();
             data.renderPostProcessing = true;
-            data.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+            data.antialiasing = Antialiasing;
             data.antialiasingQuality = AntialiasingQuality.High;
             camera.enabled = false;   // 화면에는 안 그리고, 찍을 때만 직접 Render 한다.
             film.ownsCamera = true;
@@ -87,7 +91,7 @@ namespace ChooGuard.Tests.PlayMode
             Debug.Log("CG_PROMO_VIDEO " + folder);
             view = camera;
             frames = Mathf.CeilToInt(seconds * Fps);
-            target = new RenderTexture(Width, Height, 24, RenderTextureFormat.ARGB32);
+            target = new RenderTexture(Width, Height, 24, RenderTextureFormat.ARGB32) { antiAliasing = Msaa };
             target.Create();
             shot = new Texture2D(Width, Height, TextureFormat.RGB24, false);
             view.targetTexture = target;

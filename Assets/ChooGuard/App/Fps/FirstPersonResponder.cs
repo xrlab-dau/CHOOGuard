@@ -83,6 +83,8 @@ namespace ChooGuard.App.Fps
             if(PlayerCamera==null){var cameraObject=new GameObject("FirstPersonCamera",typeof(Camera));cameraObject.transform.SetParent(transform,false);PlayerCamera=cameraObject.GetComponent<Camera>();}
             if(!PlayerCamera.transform.IsChildOf(transform))PlayerCamera.transform.SetParent(transform,false);
             PlayerCamera.transform.localPosition=new Vector3(0,Mathf.Clamp(EyeHeight,1.2f,body.height-.05f),0);PlayerCamera.nearClipPlane=.05f;
+            // 사물함 글자·문 틈처럼 아주 작은 형상의 반짝임을 줄인다. TAA는 후처리 단계라 후처리를 켠다(기본 볼륨은 중립값이라 색은 바뀌지 않는다).
+            var cameraData=UnityEngine.Rendering.Universal.CameraExtensions.GetUniversalAdditionalCameraData(PlayerCamera);cameraData.renderPostProcessing=true;cameraData.antialiasing=UnityEngine.Rendering.Universal.AntialiasingMode.TemporalAntiAliasing;
             yaw=transform.eulerAngles.y;pitch=0;PlayerCamera.transform.localRotation=Quaternion.identity;
         }
         private void OnEnable(){moveAction.Enable();HasFocus=UnityEngine.Application.isFocused;IsPaused=true;firstCaptureFrame=Time.frameCount+1;UnlockPointer();}
