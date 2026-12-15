@@ -214,6 +214,7 @@ namespace ChooGuard.App.Fps.Emergency
             var where = world.Describe(at);
             log.Add("발신기 동작 · " + where);
             if (session.IsFireTutorial) session.FireLesson?.OnCallPoint();
+            session.Evaluation?.Fire(ResponseAction.Alarm);
             if (alarm) { Office("역무실입니다. " + where + " 발신기도 동작했습니다."); return; }
             alarm = true;
             Office("역무실입니다. " + where + " 발신기 동작. 화재 여부 현장 확인 바랍니다.");

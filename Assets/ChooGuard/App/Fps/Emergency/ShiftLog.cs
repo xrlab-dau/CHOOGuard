@@ -97,6 +97,8 @@ namespace ChooGuard.App.Fps.Emergency
             {
                 ["ending"] = ending,
                 ["seed"] = session.World.Seed,
+                ["response_assessment"] = session.Evaluation?.Assessment?.ToJson(),
+                ["administrator_incident"] = session.Incidents != null && session.Incidents.AdministratorIncident,
                 ["shift_seconds"] = Math.Round(session.ShiftSeconds, 1),
                 ["timeline"] = timeline,
                 ["guided"] = Guided,
@@ -364,6 +366,14 @@ namespace ChooGuard.App.Fps.Emergency
     {
         public static ShiftResult Show(EmergencySession session, string heading, string ending)
         {
+            if (session.Evaluation?.Assessment != null)
+            {
+                session.Evaluation.Freeze();
+                session.GetComponentInChildren<FreeResponseConsole>(true)?.ShowResults();
+                var saved = session.Log.Save(ending);
+                if (saved != null) Debug.Log("CG_SHIFT_LOG " + saved);
+                return null;
+            }
             if (session.CardiacLesson != null)
             {
                 session.CardiacLesson.ShowResult(ending);

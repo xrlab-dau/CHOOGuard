@@ -29,12 +29,17 @@ namespace ChooGuard.App.Fps.TrainDeparture
         public float Alpha = 1, Cutoff;
         public int Cull = 2;
         public bool Supported, NeedsAlpha, BoxMap;
+        public bool Transparent;
         public bool SampleTextureAlpha = true;
         public string Diagnostic;
+        internal static bool IsTransparent(Material m) => m != null &&
+            (m.HasProperty("_Surface") ? m.GetFloat("_Surface") > .5f : m.renderQueue >= 3000 && !m.IsKeywordEnabled("_ALPHATEST_ON"));
+        internal static bool IsTranslucent(Material m) => IsTransparent(m) && m.HasProperty("_BaseColor") && m.GetColor("_BaseColor").a < .5f;
         public static VisualSurface Capture(Material m, VisualAlphaCache[] caches)
         {
             var s = new VisualSurface { Source = m };
             if (m == null) { s.Diagnostic = "Missing material"; return s; }
+            s.Transparent = IsTransparent(m);
             var shader = m.shader != null ? m.shader.name : "";
             if (shader != "Universal Render Pipeline/Lit" && shader != "Universal Render Pipeline/Unlit" &&
                 shader != "Universal Render Pipeline/Simple Lit" && shader != "Universal Render Pipeline/Baked Lit" &&
@@ -76,12 +81,13 @@ namespace ChooGuard.App.Fps.TrainDeparture
             }
             s.Supported = true; return s;
         }
-        public bool Accept(Vector2 uv)
+        public bool Accept(Vector2 uv) => Accept(uv, false);
+        public bool Accept(Vector2 uv, bool opaqueOnly)
         {
             if (!Supported) return false;
             if (!NeedsAlpha) return true; // Opaque shaders ignore the texture's alpha channel.
             uv = Vector2.Scale(uv, Scale) + Offset;
-            try { return (CpuTexture == null ? 1 : CpuTexture.GetPixelBilinear(uv.x, uv.y).a) * Alpha >= Cutoff; }
+            try { return (CpuTexture == null ? 1 : CpuTexture.GetPixelBilinear(uv.x, uv.y).a) * Alpha >= (opaqueOnly && Transparent ? Mathf.Max(.5f, Cutoff) : Cutoff); }
             catch (UnityException) { Supported = false; Diagnostic = "CPU alpha became unreadable; Refresh required"; return false; }
         }
         // Exact UV projection port from StationLitPasses.hlsl::StationBoxMap, lines 15-27.

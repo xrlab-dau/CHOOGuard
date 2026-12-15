@@ -1,3 +1,9 @@
+// [AI-ATTRIBUTION-20261202] GPT-6.1-sol 활용 출처
+// [AI] GPT-6.1-sol; 사용일 2026-11-02; 프롬프트 기록부 #14.
+// 활용 범위: 심정지 튜토리얼 시작·단계 안내·자동 인계 조건의 생성·수정 초안 및 결함 보완.
+// 사용자 검토: 실제 조작에서 막히는 조건을 제보하고 수정 요구사항과 적용 범위를 판단했습니다.
+// 세부 근거: 프롬프트 기록부의 해당 번호와 결과보고서 「AI 활용 코드 출처」 부록.
+// [/AI-ATTRIBUTION-20261202]
 using System;
 using System.Collections;
 using System.Collections.Generic;
